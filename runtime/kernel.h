@@ -9,6 +9,7 @@
 #include <functional>
 #include <initializer_list>
 #include <string>
+#include <vector>
 
 namespace kernel
 {
@@ -81,6 +82,10 @@ namespace kernel
     void Commit(uint32_t guest, uint32_t size);
     uint32_t AllocVirtual(uint32_t size, uint32_t align = 0x10000);   // 0x40000000..0x7FFFFFFF
     uint32_t AllocPhysical(uint32_t size, uint32_t align = 0x1000);   // 0xA0000000..0xBFFFFFFF
+    void FreePhysical(uint32_t address);
+    // blocs rendus depuis le dernier appel : le moteur de rendu oublie ce qu'il gardait à ces adresses
+    struct FreedRange { uint32_t address, size; };
+    bool TakeFreedRanges(std::vector<FreedRange>& out);
 
     // threads do jogo: cada uma é uma thread do host com contexto, pilha, bloco do processador (r13) e TLS próprios
     // entry recebe r3 = arg1, r4 = arg2. Devolve o handle; o objeto da thread (KTHREAD) fica em *kthread.

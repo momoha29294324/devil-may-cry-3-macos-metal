@@ -52,8 +52,10 @@ KERNEL_IMPL(MmAllocatePhysicalMemoryEx)
     ctx.r3.u64 = kernel::AllocPhysical(size, align);
 }
 
+// void MmFreePhysicalMemory(uint32_t Type, void* BaseAddress)
 KERNEL_IMPL(MmFreePhysicalMemory)
 {
+    kernel::FreePhysical(ctx.r4.u32);
     ctx.r3.u64 = 0;
 }
 

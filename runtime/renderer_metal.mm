@@ -348,6 +348,7 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
             uint64_t frame = 0;    // image de la dernière copie
             bool missing = false;  // copie sautée : à faire si elle est finalement relue
             Target from;
+            bool stale = false;    // mémoire rendue par le jeu : l'adresse peut désormais porter une texture ordinaire
         };
         std::unordered_map<uint32_t, Surface> colorSurfaces;
         std::map<std::tuple<uint32_t, uint32_t, uint32_t, bool>, DepthSurface> depthSurfaces;   // le bool : après la frontière
@@ -524,6 +525,7 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
         struct CachedTexture
         {
             id<MTLTexture> texture;
+            uint32_t address = 0;
             uint64_t sample = 0, sparse = 0, checkedFrame = 0;
             const hdtextures::Entry* hd = nullptr;
         };
@@ -573,6 +575,32 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
             return t;
         }
 
+        // Le jeu a rendu de la mémoire : ce qui était gardé à ces adresses ne vaut plus rien. Les copies d'écran sont seulement
+        // marquées, des dessins déjà enregistrés peuvent encore les lire ; elles partent à la fin de l'image.
+        void ForgetFreed()
+        {
+            static std::vector<kernel::FreedRange> ranges;
+            if (!kernel::TakeFreedRanges(ranges))
+                return;
+            auto in = [&](uint32_t address) {
+                for (const auto& r : ranges)
+                    if (address - r.address < r.size)
+                        return true;
+                return false;
+            };
+            for (auto it = textures.begin(); it != textures.end();)
+                it = in(it->second.address) ? textures.erase(it) : std::next(it);
+            for (auto& [address, r] : resolved)
+                if (in(address))
+                    r.stale = true;
+        }
+
+        void DropStale()
+        {
+            for (auto it = resolved.begin(); it != resolved.end();)
+                it = it->second.stale ? resolved.erase(it) : std::next(it);
+        }
+
         id<MTLTexture> Upload(const Texture& t, const hdtextures::Entry** hd = nullptr)
         {
             if (!xenos::TextureSupported(t.format) || t.width == 0 || t.height == 0)
@@ -588,6 +616,7 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
             const uint8_t* src = kernel::Guest<uint8_t>(t.address);
             const size_t bytes = xenos::TextureBytes(t);
             CachedTexture& c = textures[key];
+            c.address = t.address;
             struct Out { const hdtextures::Entry** to; CachedTexture& from; ~Out() { if (to) *to = from.hd; } } out{ hd, c };
             const uint64_t sparse = SparseSample(src, bytes);
             if (c.texture && c.sparse == sparse && currentFrame < c.checkedFrame + 30)
@@ -2655,13 +2684,14 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
         op.vsConstants = upload(packed);
 
         const uint64_t textureStart = SDL_GetTicksNS();
+        ForgetFreed();
         op.textureMask = call.ps->textureMask & 0xFFFF;
         op.needsSizes = call.ps->msl.find("textureSize(") != std::string::npos;
         for (uint32_t i = 0; i < 16; i++)
             if (op.textureMask >> i & 1)
             {
                 op.textures[i] = call.textures[i];
-                if (!resolved.count(call.textures[i].address))
+                if (auto r = resolved.find(call.textures[i].address); r == resolved.end() || r->second.stale)
                     op.images[i] = Upload(call.textures[i], i == 0 ? &op.hd : nullptr);
             }
         gpu::profile.textures += SDL_GetTicksNS() - textureStart;
@@ -2769,7 +2799,8 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
                 fprintf(stderr, "[debug] resolve %08X -> %08X %ux%u%s\n", depth ? target.depth : target.color, destAddress, destWidth, destHeight,
                     depth ? " profondeur" : "");
             // pendant l'enregistrement, la destination doit déjà être connue comme cible du jeu pour les dessins suivants
-            resolved[destAddress];
+            ForgetFreed();
+            resolved[destAddress].stale = false;
             Op op;
             op.kind = Op::ResolveOp;
             op.target = target;
@@ -2951,6 +2982,9 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
             WriteShots();
         }
         Report();
+        if (auto it = resolved.find(frontBuffer); it != resolved.end())
+            it->second.stale = false;   // affichée en ce moment
+        DropStale();
 
         if (!hidden)
             finalIndex = (finalIndex + 1) % FinalCount;

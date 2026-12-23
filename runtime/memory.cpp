@@ -14,8 +14,14 @@
 #include <string>
 #endif
 #endif
+#include <algorithm>
 #include <cstdlib>
+#include <cstring>
+#include <iterator>
+#include <map>
+#include <atomic>
 #include <mutex>
+#include <vector>
 
 namespace kernel
 {
@@ -24,7 +30,6 @@ namespace kernel
     namespace
     {
         uint32_t nextVirtual = 0x40000000;
-        uint32_t nextPhysical = 0xA0000000;
         std::mutex allocLock;
 
         // o código gerado endereça base + endereço de 32 bits, então reserva os 4 GB inteiros. A memória física
@@ -45,6 +50,44 @@ namespace kernel
             next = address + size;
             Commit(address, size);
             return address;
+        }
+
+        // Mémoire physique : le jeu prend et rend des blocs à chaque salle. Sans les reprendre, les 512 Mo étaient
+        // pleins au bout de 75 minutes. Premier trou assez grand, trous voisins réunis.
+        std::map<uint32_t, uint32_t> freeBlocks{ { 0xA0000000, 0x20000000 } };   // adresse -> taille
+        std::map<uint32_t, uint32_t> usedBlocks;
+        uint32_t usedBytes = 0, peakBytes = 0;
+        uint32_t smallNext = 0, smallEnd = 0;   // petits objets du noyau, jamais rendus : à part, pour ne pas morceler
+        std::vector<FreedRange> freed;
+        std::atomic<bool> anyFreed{ false };
+
+        uint32_t TakePhysical(uint32_t size, uint32_t align)
+        {
+            for (auto it = freeBlocks.begin(); it != freeBlocks.end(); ++it)
+            {
+                const uint32_t start = it->first, length = it->second;
+                const uint64_t address = (uint64_t(start) + align - 1) & ~uint64_t(align - 1);
+                if (address + size > uint64_t(start) + length)
+                    continue;
+                freeBlocks.erase(it);
+                if (address > start)
+                    freeBlocks[start] = uint32_t(address - start);
+                if (const uint64_t end = address + size; end < uint64_t(start) + length)
+                    freeBlocks[uint32_t(end)] = uint32_t(uint64_t(start) + length - end);
+                usedBlocks[uint32_t(address)] = size;
+                usedBytes += size;
+                if (usedBytes / 0x1000000 > peakBytes / 0x1000000)
+                    fprintf(stderr, "[mem] physique : %u Mo utilisés, %zu blocs, %zu trous\n", usedBytes >> 20, usedBlocks.size(), freeBlocks.size());
+                peakBytes = std::max(peakBytes, usedBytes);
+                static const bool log = getenv("DMC3_LOG_ALLOC") != nullptr;
+                static uint64_t total = 0, calls = 0;
+                total += size;
+                if (log && ++calls % 50 == 0)
+                    fprintf(stderr, "[mem] physique : %u Mo utilisés, %llu Mo demandés depuis le début, %zu trous\n", usedBytes >> 20,
+                        (unsigned long long)(total >> 20), freeBlocks.size());
+                return uint32_t(address);
+            }
+            return 0;
         }
 
         bool InPhysicalView(uint32_t guest)
@@ -163,6 +206,77 @@ namespace kernel
 
     uint32_t AllocPhysical(uint32_t size, uint32_t align)
     {
-        return Bump(nextPhysical, 0xC0000000, size, align, "memória física");
+        std::lock_guard lock(allocLock);
+        size = std::max(size, 1u);
+        align = std::max(align, 0x10u);
+        if (size < 0x1000 && align < 0x1000)
+        {
+            uint32_t address = (smallNext + align - 1) & ~(align - 1);
+            if (smallNext == 0 || address + size > smallEnd)
+            {
+                address = smallNext = TakePhysical(0x10000, 0x1000);
+                smallEnd = address + 0x10000;
+            }
+            if (address)
+            {
+                smallNext = address + size;
+                return address;
+            }
+        }
+        else if (uint32_t address = TakePhysical(size, align))
+        {
+            memset(Base + address, 0, size);   // comme une page neuve
+            return address;
+        }
+        fprintf(stderr, "[mem] sem espaço em memória física para 0x%X bytes (%u Mo utilisés, %zu trous)\n", size, usedBytes >> 20, freeBlocks.size());
+        std::abort();
+    }
+
+    void FreePhysical(uint32_t address)
+    {
+        if (address == 0)
+            return;
+        address = 0xA0000000 | (address & 0x1FFFFFFF);   // la même mémoire est vue à deux adresses
+        std::lock_guard lock(allocLock);
+        auto used = usedBlocks.find(address);
+        if (used == usedBlocks.end())
+        {
+            static int warned = 0;
+            if (warned++ < 8)
+                fprintf(stderr, "[mem] libération d'une adresse inconnue : %08X\n", address);
+            return;
+        }
+        uint32_t start = address, size = used->second;
+        usedBlocks.erase(used);
+        usedBytes -= size;
+        freed.push_back({ start, size });
+        anyFreed = true;
+        auto next = freeBlocks.lower_bound(start);
+        if (next != freeBlocks.end() && uint64_t(start) + size == next->first)
+        {
+            size += next->second;
+            next = freeBlocks.erase(next);
+        }
+        if (next != freeBlocks.begin())
+        {
+            auto before = std::prev(next);
+            if (uint64_t(before->first) + before->second == start)
+            {
+                before->second += size;
+                return;
+            }
+        }
+        freeBlocks[start] = size;
+    }
+
+    bool TakeFreedRanges(std::vector<FreedRange>& out)
+    {
+        out.clear();
+        if (!anyFreed.load(std::memory_order_relaxed))
+            return false;
+        std::lock_guard lock(allocLock);
+        out.swap(freed);
+        anyFreed = false;
+        return !out.empty();
     }
 }

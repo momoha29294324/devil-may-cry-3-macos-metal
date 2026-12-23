@@ -403,6 +403,24 @@ namespace renderer::gl
         };
         std::unordered_map<uint32_t, Resolved> resolved;   // endereço -> textura
 
+        // mémoire rendue par le jeu : une ancienne copie d'écran ne doit pas masquer la texture qui prendra sa place
+        void ForgetFreed()
+        {
+            static std::vector<kernel::FreedRange> ranges;
+            if (!kernel::TakeFreedRanges(ranges))
+                return;
+            MarkDirty();
+            for (auto it = resolved.begin(); it != resolved.end();)
+            {
+                bool gone = false;
+                for (const auto& r : ranges)
+                    gone |= it->first - r.address < r.size;
+                if (gone && it->second.texture)
+                    glDeleteTextures(1, &it->second.texture);
+                it = gone ? resolved.erase(it) : std::next(it);
+            }
+        }
+
         struct CachedTexture
         {
             GLuint id = 0;
@@ -812,6 +830,7 @@ namespace renderer::gl
             return;
         if (!call.vs || !call.ps || call.vertexCount == 0)
             return;
+        ForgetFreed();
         Program& program = GetProgram(call);
         if (!program.ok)
             return;
@@ -1079,6 +1098,7 @@ namespace renderer::gl
             return;
         MarkDirty();
         EnsureWindow();
+        ForgetFreed();
         if (depth)
         {
             // profundidade: textura depth24/stencil8 que os shaders amostram como .x = profundidade (0..1)
