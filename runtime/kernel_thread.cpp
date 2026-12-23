@@ -247,6 +247,11 @@ namespace kernel
         return CreateHostedThread(nullptr, entry, arg1, arg2, stackSize, suspended, threadId, kthreadOut);
     }
 
+#ifdef __APPLE__
+    static bool nextThreadInPlace = false;       // la prochaine thread créée tourne sur la thread appelante
+    static GuestThread* inPlaceThread = nullptr;
+#endif
+
     uint32_t CreateHostedThread(std::function<void(PPCContext&)> body, uint32_t entry, uint32_t arg1, uint32_t arg2,
         uint32_t stackSize, bool suspended, uint32_t* threadId, uint32_t* kthreadOut)
     {
@@ -287,6 +292,14 @@ namespace kernel
         uint32_t handle = NewHandle(kthread);
         fprintf(stderr, "[thread] criada %u: entrada %08X (%08X, %08X)%s\n", raw->id, entry, arg1, arg2,
             suspended ? " suspensa" : "");
+#ifdef __APPLE__
+        if (nextThreadInPlace)
+        {
+            nextThreadInPlace = false;
+            inPlaceThread = raw;
+            return handle;
+        }
+#endif
         // o código recompilado aninha uma chamada do host por chamada do jogo: pilha grande
         raw->host = platform::StartThread(ThreadMain, raw, 64 * 1024 * 1024);
         InstallWatch(raw->host);
@@ -296,6 +309,15 @@ namespace kernel
     void RunMainThread(uint32_t entry)
     {
         uint32_t kthread;
+#ifdef __APPLE__
+        // macOS n'accepte fenêtre et événements que sur la thread principale du processus, et c'est la thread
+        // principale du jeu qui affiche : elle tourne donc ici (pile fixée à l'édition de liens, -stack_size)
+        nextThreadInPlace = true;
+        CreateGuestThread(entry, 0, 0, 1024 * 1024, false, nullptr, &kthread);
+        ThreadMain(inPlaceThread);
+        fprintf(stderr, "[thread] a thread principal terminou\n");
+        return;
+#endif
         CreateGuestThread(entry, 0, 0, 1024 * 1024, false, nullptr, &kthread);
         uint32_t headers[] = { kthread };
         Wait(headers, 1, false, 0);
@@ -321,7 +343,7 @@ namespace kernel
         fprintf(stderr, "\n[watchdog] %zu threads do jogo:\n", threads.size());
         for (auto& [kthread, t] : threads)
         {
-            if (!platform::ThreadRunning(t->host))
+            if (t->host && !platform::ThreadRunning(t->host))
             {
                 fprintf(stderr, "  thread %u (entrada %08X): terminou\n", t->id, t->entry);
                 continue;

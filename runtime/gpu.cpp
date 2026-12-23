@@ -50,6 +50,13 @@ namespace gpu
             blocked[kind] += ns;
     }
 
+    void RestartClock()
+    {
+        lastPresentNs = lastReport = platform::NowNs();
+        framesAtReport = stats.frame;
+        profile = {};
+    }
+
     void Present()
     {
         stats.frame++;

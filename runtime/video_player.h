@@ -12,6 +12,7 @@ namespace videoplayer
     // começa a tocar o arquivo do host; loop recomeça no fim. false se o arquivo não abre
     bool Open(const std::string& hostPath, bool loop);
     void Stop();
+    void Pause(bool on);   // jeu en pause : le son s'arrête et l'horloge de la vidéo est décalée d'autant
     bool Playing();   // ainda tocando (ou com quadros/áudio por apresentar)
 
     // para a apresentação: true se há vídeo ativo. Quando chega a vez de um quadro novo, ele vai para rgba

@@ -47,7 +47,6 @@ PPC_FUNC(__imp__RtlImageXexHeaderField) { kernel::Unimplemented("RtlImageXexHead
 PPC_FUNC(__imp__RtlMultiByteToUnicodeN) { kernel::Unimplemented("RtlMultiByteToUnicodeN", ctx); }
 PPC_FUNC(__imp__RtlRaiseException) { kernel::Unimplemented("RtlRaiseException", ctx); }
 PPC_FUNC(__imp__RtlTimeFieldsToTime) { kernel::Unimplemented("RtlTimeFieldsToTime", ctx); }
-PPC_FUNC(__imp__RtlTimeToTimeFields) { kernel::Unimplemented("RtlTimeToTimeFields", ctx); }
 PPC_FUNC(__imp__RtlUnicodeStringToAnsiString) { kernel::Unimplemented("RtlUnicodeStringToAnsiString", ctx); }
 PPC_FUNC(__imp__RtlUnwind) { kernel::Unimplemented("RtlUnwind", ctx); }
 PPC_FUNC(__imp__VdGetCurrentDisplayInformation) { kernel::Unimplemented("VdGetCurrentDisplayInformation", ctx); }

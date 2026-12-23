@@ -124,14 +124,28 @@ def main():
         block = current.split(BEGIN, 1)[1].split(END, 1)[0]
         todo |= {gap_of(int(a, 16)) for a in re.findall(r'address = 0x([0-9A-F]+)', block)} - {None}
     if build_log:
-        for f, line in re.findall(r'(ppc_recomp\.\d+\.cpp)\((\d+),\d+\): error: use of undeclared label', open(build_log, errors='replace').read()):
-            lines = open(f'{pe_path.rsplit("x360", 1)[0]}recomp/ppc/{f}').read().split('\n')
-            i = int(line) - 1
-            while not lines[i].startswith('PPC_FUNC_IMPL'):
-                i -= 1
-            g = gap_of(int(re.search(r'sub_([0-9A-F]+)', lines[i]).group(1), 16))
-            if g:
-                todo.add(g)
+        # dossier recomp/ppc du passage précédent : "// ERROR xxxx" (saut hors de toute fonction connue)
+        # et "goto loc_X" sans étiquette dans la même fonction ; sur macOS aucun log de build n'est nécessaire
+        import glob
+        outside = set()
+        for path in glob.glob(build_log + '/ppc_recomp.*.cpp'):
+            for body in re.split(r'^PPC_FUNC_IMPL\(', open(path).read(), flags=re.M)[1:]:
+                m = re.match(r'__imp__(?:sub_)?([0-9A-F]{8})\)', body)
+                if not m:
+                    continue
+                source = int(m.group(1), 16)
+                body = body.split('\nPPC_WEAK_FUNC', 1)[0]
+                labels = set(re.findall(r'^loc_([0-9A-F]+):', body, re.M))
+                bad = set(re.findall(r'// ERROR:? (?:0x)?([0-9A-F]{8})', body))
+                bad |= set(re.findall(r'goto loc_([0-9A-F]+);', body)) - labels
+                for t in bad:
+                    for g in (gap_of(source), gap_of(int(t, 16))):
+                        if g:
+                            todo.add(g)
+                    if not gap_of(source) or gap_of(source) != gap_of(int(t, 16)):
+                        outside.add((source, int(t, 16)))
+        for source, t in sorted(outside):
+            print(f'  saut entre régions : sub_{source:X} -> 0x{t:X} (source hors pdata={bool(gap_of(source))}, cible hors pdata={bool(gap_of(t))})')
 
     def targets(start, end):
         """desvios que precisam ficar dentro da função: (endereço, é_b_incondicional)"""

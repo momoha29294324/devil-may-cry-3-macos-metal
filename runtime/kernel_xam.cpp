@@ -2,6 +2,7 @@
 // telas do sistema (login) "abrem e fecham" na hora, com as notificações que o console mandaria. As caixas de
 // mensagem do sistema aparecem como diálogos nativos.
 #include "kernel.h"
+#include "watcher.h"
 
 #include <cstdlib>
 #include <deque>
@@ -173,7 +174,16 @@ namespace
         data.numbuttons = int(buttons.size());
         data.buttons = buttons.data();
         int chosen = -1;
-        if (!SDL_ShowMessageBox(&data, &chosen) || chosen < 0)
+        watcher::Pause(true);
+        // sur le fil principal : macOS arrête l'app si une fenêtre change de premier plan depuis un autre (plantage au clic)
+        struct Call { SDL_MessageBoxData* data; int* chosen; bool shown; } call{ &data, &chosen, false };
+        SDL_RunOnMainThread([](void* p) {
+            Call* c = static_cast<Call*>(p);
+            c->shown = SDL_ShowMessageBox(c->data, c->chosen);
+        }, &call, true);
+        const bool shown = call.shown;
+        watcher::Pause(false);
+        if (!shown || chosen < 0)
         {
             fprintf(stderr, "[xam] diálogo indisponível (%s): usando o botão padrão\n", SDL_GetError());
             return active;

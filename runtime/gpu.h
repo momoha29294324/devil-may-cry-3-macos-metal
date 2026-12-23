@@ -38,6 +38,7 @@ namespace gpu
         uint64_t uploads = 0, uploadBytes = 0, draws = 0, textures = 0, submit = 0;   // envios de vértices e índices ao GL
     };
     extern Profile profile;
+    void RestartClock();   // après une pause : le temps passé caché ne compte ni comme à-coup ni dans les images/s
     void Present();   // fim de quadro (chamado pelo VdSwap)
 
     // tempo que a thread que apresenta os quadros passa bloqueada no kernel (0 leitura, 1 espera, 2 pausa);

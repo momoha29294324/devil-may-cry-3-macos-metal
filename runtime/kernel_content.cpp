@@ -213,7 +213,9 @@ KERNEL_IMPL(XamContentCreateEx)
 {
     std::string root = kernel::Guest<char>(ctx.r4.u32);
     uint32_t data = ctx.r5.u32, flags = ctx.r6.u32, pDisposition = ctx.r7.u32, pLicense = ctx.r8.u32;
-    uint32_t overlapped = StackArg(ctx, 9);
+    // 9e argument, donc index 8 (r3 = index 0) : lire l'index 9 tombait sur une valeur au hasard de la pile. Non nulle, l'appel rendait
+    // « en attente » et le jeu déclarait la sauvegarde abîmée
+    uint32_t overlapped = StackArg(ctx, 8);
     std::string name = FileNameOf(data);
     if (!SafeName(name))
     {

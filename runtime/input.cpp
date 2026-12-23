@@ -38,6 +38,7 @@ namespace input
             uint64_t frame, frames;
             uint16_t buttons;
             std::string anchor;   // evento de referência ("" = início do jogo)
+            int16_t stickX = 0, stickY = 0;
         };
 
         std::mutex anchorLock;
@@ -70,6 +71,10 @@ namespace input
                 {
                     e.frame = frame;
                     e.frames = frames;
+                    if (strstr(names, "LSU")) e.stickY = 32767;
+                    if (strstr(names, "LSD")) e.stickY = -32767;
+                    if (strstr(names, "LSL")) e.stickX = -32767;
+                    if (strstr(names, "LSR")) e.stickX = 32767;
                     static const struct { const char* name; uint16_t bit; } map[] = {
                         { "A", A }, { "B", B }, { "X", X }, { "Y", Y }, { "START", Start }, { "BACK", Back },
                         { "UP", DpadUp }, { "DOWN", DpadDown }, { "LEFT", DpadLeft }, { "RIGHT", DpadRight },
@@ -88,6 +93,20 @@ namespace input
         {
             return int16_t((keys[positive] ? 32767 : 0) - (keys[negative] ? 32767 : 0));
         }
+    }
+
+    void Rumble(uint16_t low, uint16_t high)
+    {
+        static std::mutex rumbleLock;
+        static uint16_t lastLow = 0, lastHigh = 0;
+        std::lock_guard guard(rumbleLock);
+        if (low == lastLow && high == lastHigh)
+            return;
+        lastLow = low;
+        lastHigh = high;
+        // XInput garde la vibration jusqu'à l'ordre suivant ; 3 s au plus ici, par sécurité
+        if (SDL_Gamepad* target = pad)
+            SDL_RumbleGamepad(target, low, high, low || high ? 3000 : 0);
     }
 
     void HandleEvent(const SDL_Event& e)
@@ -189,6 +208,10 @@ namespace input
         {
             std::lock_guard guard(anchorLock);
             currentFrame = frame;
+            // DMC3_SCRIPT_UNTIL=missao : le pilote auto lâche la manette pour de bon dès cet événement
+            static const char* until = getenv("DMC3_SCRIPT_UNTIL");
+            if (until && !script.empty() && anchors.count(until))
+                script.clear();
             for (auto& s : script)
             {
                 uint64_t start = s.frame;
@@ -200,7 +223,11 @@ namespace input
                     start += a->second;
                 }
                 if (frame >= start && frame < start + s.frames)
+                {
                     g.buttons |= s.buttons;
+                    if (s.stickX) g.thumbLX = s.stickX;
+                    if (s.stickY) g.thumbLY = s.stickY;
+                }
             }
         }
 
@@ -226,5 +253,12 @@ namespace input
         anchors[event] = currentFrame;
         if (getenv("DMC3_INPUT_SCRIPT"))
             fprintf(stderr, "[input] evento %s no quadro %llu\n", event, (unsigned long long)currentFrame);
+    }
+
+    uint64_t MarkedFrame(const char* event)
+    {
+        std::lock_guard guard(anchorLock);
+        auto it = anchors.find(event);
+        return it == anchors.end() ? 0 : it->second;
     }
 }

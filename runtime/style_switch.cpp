@@ -223,6 +223,18 @@ GUEST_OVERRIDE(8233A2B8)
     GUEST_ORIGINAL(8233A2B8)(ctx, base);
 }
 
+// CSceneResult::vf3 (écran de fin de mission) : événement pour les scripts de test, à la première image
+GUEST_DECLARE_ORIGINAL(823436F8);
+GUEST_OVERRIDE(823436F8)
+{
+    static uint64_t last = 0;
+    const uint64_t frame = gpu::Stats().frame;
+    if (frame > last + 2)
+        input::Mark("resultat");
+    last = frame;
+    GUEST_ORIGINAL(823436F8)(ctx, base);
+}
+
 // CPlDante::vf21 (lógica do Dante, chamada a cada quadro na missão): aplica a troca pedida antes dela
 GUEST_DECLARE_ORIGINAL(822F7A18);
 GUEST_OVERRIDE(822F7A18)
@@ -320,4 +332,16 @@ GUEST_OVERRIDE(822E69D8)
         return;
     }
     GUEST_ORIGINAL(822E69D8)(ctx, base);
+}
+
+// CSceneMisStart::vf3 (écran « Mission N ») : événement pour les scripts de test
+GUEST_DECLARE_ORIGINAL(823417E0);
+GUEST_OVERRIDE(823417E0)
+{
+    static uint64_t last = 0;
+    const uint64_t frame = gpu::Stats().frame;
+    if (frame > last + 2)
+        input::Mark("depart");
+    last = frame;
+    GUEST_ORIGINAL(823417E0)(ctx, base);
 }

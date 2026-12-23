@@ -400,7 +400,7 @@ namespace xenos
                     std::string coords = std::string("vec2(") + Reg(src) + "." + XYZW[Bits(ssw, 0, 2)] + ", " + Reg(src) + "." +
                         XYZW[Bits(ssw, 2, 2)] + ")";
                     if (denorm)
-                        coords = coords + " / vec2(textureSize(" + t + ", 0))";
+                        coords = coords + " / vec2(textureSize(" + t + ", 0)) * ((TSM >> " + std::to_string(slot) + "u & 1u) != 0u ? TS.x : 1.0)";
                     Line("    vec4 tex = texture(" + t + ", " + coords + ");");
                     EmitDestSwizzle(dst, dsw, "tex");
                 }
@@ -531,7 +531,7 @@ namespace xenos
                     for (uint32_t i = 0; i < Interpolators; i++)
                         h += "in vec4 v" + std::to_string(i) + ";\n";
                     h += "layout(location = 0) out vec4 color0;\n";
-                    h += "uniform int alphaFunc;\nuniform float alphaRef;\n";
+                    h += "uniform vec2 TS;\nuniform uint TSM;\nuniform int alphaFunc;\nuniform float alphaRef;\n";
                 }
                 h += "void main()\n{\n";
                 h += "    vec4 r[" + std::to_string(maxRegister + 1) + "];\n";
@@ -575,6 +575,131 @@ namespace xenos
                         tail += "    gl_FragDepth = odepth.x;\n";
                 }
                 out.body = h + code + tail + "}\n";
+                AssembleMetal();
+            }
+
+            // ---- Metal ----
+            // Le corps généré n'emploie que des constructions communes au GLSL et au MSL ; les fonctions GLSL qui manquent
+            // (equal, mix par booléens, inversesqrt...) sont dans le prélude de renderer_metal.mm. Différences traitées ici :
+            //   - espace de découpe : z reste dans [0, w] et y n'est pas inversé (conventions D3D = Metal) ;
+            //   - le programme de vértice est une fonction appelée deux fois quand MOTION est actif : une fois avec les données
+            //     de l'image, une fois avec celles de l'image précédente, ce qui donne le mouvement exact de chaque pixel ;
+            //   - les sommets sont lus dans des tampons (un par vfetch), sans vertex descriptor.
+            void AssembleMetal()
+            {
+                std::string body = code;
+                for (size_t at = 0; (at = body.find("texture(", at)) != std::string::npos; at += 4)
+                    body.replace(at, 8, "TEX(");
+                for (size_t at = 0; (at = body.find("discard;", at)) != std::string::npos; at += 18)
+                    body.replace(at, 8, "discard_fragment();");
+                const std::string n = std::to_string(maxRegister + 1);
+                std::string locals = "    float4 r[" + n + "];\n    for (int i = 0; i < " + n + "; i++) r[i] = float4(0.0);\n"
+                    "    bool p = false, done = false;\n    float ps = 0.0;\n    int addr = 0;\n    float4 odummy = float4(0.0);\n";
+                std::string h;
+                if (!pixel)
+                {
+                    const size_t count = out.fetches.size();
+                    h = "static void xvs(constant float4* VC, constant uint* B";
+                    for (size_t i = 0; i < count; i++)
+                        h += ", float4 a" + std::to_string(i);
+                    for (uint32_t i = 0; i < Interpolators; i++)
+                        h += ", thread float4& v" + std::to_string(i);
+                    h += ", thread float4& opos)\n{\n" + locals + "    float4 opts = float4(0.0);\n    opos = float4(0.0, 0.0, 0.0, 1.0);\n";
+                    for (uint32_t i = 0; i < Interpolators; i++)
+                        h += "    v" + std::to_string(i) + " = float4(0.0);\n";
+                    h += body + "}\n";
+                    h += "vertex VOut vs_main(uint vid [[vertex_id]], constant float4* VC [[buffer(0)]], constant Uniforms& u [[buffer(1)]],\n"
+                         "    constant float4* VP [[buffer(2), function_constant(MOTION)]]";
+                    for (size_t i = 0; i < count; i++)
+                        h += ",\n    device const float4* A" + std::to_string(i) + " [[buffer(" + std::to_string(3 + i) + ")]]";
+                    // au-delà de 13 attributs il n'y a plus assez de tampons (31) : les sommets de l'image actuelle resservent
+                    const bool previous = count <= 13;
+                    for (size_t i = 0; i < count && previous; i++)
+                        h += ",\n    device const float4* P" + std::to_string(i) + " [[buffer(" + std::to_string(3 + count + i) +
+                            "), function_constant(MOTION)]]";
+                    auto call = [&](const char* constants, const char* stream, const std::string& prefix, const char* position) {
+                        std::string s = std::string("xvs(") + constants + ", u.B";
+                        for (size_t i = 0; i < count; i++)
+                            s += std::string(", ") + stream + std::to_string(i) + "[vid]";
+                        for (uint32_t i = 0; i < Interpolators; i++)
+                            s += ", " + prefix + std::to_string(i);
+                        return s + ", " + position + ");\n";
+                    };
+                    h += ")\n{\n    VOut o;\n    float4 pos;\n    " + call("VC", "A", "o.v", "pos");
+                    h += "    bool persp = abs(pos.w - 1.0) > 1e-5;\n    if (persp) pos.x *= u.wide;\n"
+                         "    o.position = float4(persp ? pos.xy + u.jitter * pos.w : pos.xy, pos.zw);\n"
+                         "    if (MOTION)\n    {\n        float4 d0, d1, d2, d3, d4, d5, d6, d7, old;\n        " +
+                         call("VP", previous ? "P" : "A", "d", "old") +
+                         "        if (abs(old.w - 1.0) > 1e-5) old.x *= u.wide;\n        o.now = pos.xyw;\n        o.old = old.xyw;\n    }\n"
+                         "    return o;\n}\n";
+                    // ray tracing : le même calcul dans un noyau, qui écrit les sommets animés dans le monde (K : écran -> monde)
+                    h += "kernel void cs_main(uint vid [[thread_position_in_grid]], constant float4* VC [[buffer(0)]], constant Uniforms& u [[buffer(1)]],\n"
+                         "    constant float4* K [[buffer(2)]], device packed_float3* points [[buffer(28)]], device RayVertex* vertices [[buffer(29)]]";
+                    for (size_t i = 0; i < count; i++)
+                        h += ",\n    device const float4* A" + std::to_string(i) + " [[buffer(" + std::to_string(3 + i) + ")]]";
+                    h += ")\n{\n    float4 c0, c1, c2, c3, c4, c5, c6, c7, pos;\n    " + call("VC", "A", "c", "pos");
+                    h += "    points[vid] = K[0].xyz * (pos.x * u.wide) + K[1].xyz * pos.y + K[2].xyz * pos.w + K[3].xyz;\n"
+                         "    vertices[vid].uv = c0.xy;\n    vertices[vid].color = pack_float_to_unorm4x8(saturate(c1));\n}\n";
+                }
+                else
+                {
+                    h = "struct FOut\n{\n    float4 color0 [[color(0)]];\n    float2 motion [[color(1), function_constant(MOTION)]];\n"
+                        "    float4 material [[color(2), function_constant(MATERIAL)]];\n";
+                    if (out.writesDepth)
+                        h += "    float depth [[depth(any)]];\n";
+                    h += "};\nfragment FOut ps_main(VOut in [[stage_in]], constant float4* PC [[buffer(0)]], constant Uniforms& u [[buffer(1)]]";
+                    if (code.find("textureSize(") != std::string::npos)
+                        h += ",\n    constant TexSizes& sizes [[buffer(2)]]";
+                    for (uint32_t i = 0; i < 32; i++)
+                        if (out.textureMask >> i & 1)
+                        {
+                            // 16 échantillonneurs au plus par étage en Metal ; les textures du jeu occupent les premiers emplacements
+                            if (i >= 16)
+                                Fail("texture " + std::to_string(i) + " (Metal)");
+                            const std::string k = std::to_string(i);
+                            h += ",\n    texture2d<float> T" + k + " [[texture(" + k + ")]], sampler ST" + k + " [[sampler(" + k + ")]]";
+                        }
+                    // remaster : relief lu avec les coordonnées de la première texture
+                    h += ",\n    constant float4* K [[buffer(3), function_constant(MATERIAL)]]";
+                    if (out.textureMask & 1)
+                        h += ",\n    texture2d<float> TR [[texture(16), function_constant(RELIEF)]]";
+                    h += ")\n{\n    constant uint* B = u.B;\n" + locals;
+                    for (uint32_t i = 0; i < Interpolators && i <= maxRegister; i++)
+                        h += "    r[" + std::to_string(i) + "] = in.v" + std::to_string(i) + ";\n";
+                    h += "    float4 color0 = float4(0.0), odepth = float4(in.position.z);\n" + body;
+                    h += "    if (!AlphaPass(color0.a, u.alphaRef)) discard_fragment();\n    FOut o;\n    if (ALPHA_SCALE) color0.a = saturate(color0.a) * u.alphaScale;\n    o.color0 = color0;\n"
+                         "    if (MOTION) o.motion = Motion(in);\n"
+                         "    float3 relief = float3(0.5, 0.5, 0.7);\n";
+                    if (out.textureMask & 1)
+                        h += "    if (RELIEF) relief = TR.sample(ST0, in.v0.xy, bias(u.lod)).xyz;\n";
+                    h += "    if (MATERIAL) o.material = Material(in, K, relief);\n";
+                    if (out.writesDepth)
+                        h += "    o.depth = odepth.x;\n";
+                    h += "    return o;\n}\n";
+                }
+                out.msl = h;
+            }
+
+            // tasse les constantes : VC[n] devient VC[k], n = constantList[k] (sauf avec un index relatif, où tout est envoyé)
+            void PackConstants()
+            {
+                uint16_t dense[256] = {};
+                for (uint32_t c = 0; c < 256; c++)
+                    if (out.relativeConstants || (out.constantMask[c / 32] >> (c % 32) & 1))
+                    {
+                        dense[c] = uint16_t(out.constantList.size());
+                        out.constantList.push_back(uint16_t(c));
+                    }
+                if (out.relativeConstants)
+                    return;
+                const std::string name = pixel ? "PC[" : "VC[";
+                for (size_t at = 0; (at = out.msl.find(name, at)) != std::string::npos;)
+                {
+                    at += name.size();
+                    size_t end = out.msl.find(']', at);
+                    uint32_t index = uint32_t(strtoul(out.msl.c_str() + at, nullptr, 10));
+                    out.msl.replace(at, end - at, std::to_string(dense[index & 0xFF]));
+                }
             }
         };
     }
@@ -604,6 +729,7 @@ namespace xenos
                 t.out.relativeConstants = true;
             }
         }
+        t.PackConstants();
         return t.out;
     }
 }

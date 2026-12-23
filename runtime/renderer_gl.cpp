@@ -10,6 +10,7 @@
 #include "video_player.h"
 #include "touch_controls.h"
 
+#include "watcher.h"
 #include <SDL3/SDL.h>
 #ifdef __ANDROID__
 #include <GLES3/gl32.h>   // OpenGL ES 3.2 do NDK: funções ligadas direto (libGLESv3)
@@ -27,11 +28,10 @@
 #include <string>
 #include <unordered_map>
 
-namespace renderer
+namespace renderer::gl
 {
     namespace
     {
-        SDL_Window* window = nullptr;
         SDL_GLContext context = nullptr;
         GLuint vao = 0, vbo = 0, ebo = 0, whiteTexture = 0, copyFbo = 0, depthCopyFbo = 0;
         // tamanho da janela (no Android, a tela inteira) e a área 16:9 onde a imagem do jogo aparece
@@ -66,6 +66,8 @@ namespace renderer
         X(PFNGLGENBUFFERSPROC, glGenBuffers)                                  \
         X(PFNGLDELETEBUFFERSPROC, glDeleteBuffers)                            \
         X(PFNGLBUFFERSUBDATAPROC, glBufferSubData)                            \
+        X(PFNGLMAPBUFFERRANGEPROC, glMapBufferRange)                          \
+        X(PFNGLUNMAPBUFFERPROC, glUnmapBuffer)                                \
         X(PFNGLBINDBUFFERPROC, glBindBuffer)                                  \
         X(PFNGLBUFFERDATAPROC, glBufferData)                                  \
         X(PFNGLVERTEXATTRIBPOINTERPROC, glVertexAttribPointer)                \
@@ -140,7 +142,7 @@ namespace renderer
         {
             GLuint id = 0;
             bool ok = false;
-            GLint vc = -1, pc = -1, b = -1, alphaFunc = -1, alphaRef = -1, wideScale = -1;
+            GLint vc = -1, pc = -1, b = -1, alphaFunc = -1, alphaRef = -1, wideScale = -1, texScale = -1;
             // só as constantes usadas são enviadas, e só quando mudaram desde o último desenho com este programa
             std::vector<ConstantRange> vsRanges, psRanges;
             std::vector<float> vsSent, psSent;
@@ -215,6 +217,7 @@ namespace renderer
             p.alphaFunc = glGetUniformLocation(p.id, "alphaFunc");
             p.alphaRef = glGetUniformLocation(p.id, "alphaRef");
             p.wideScale = glGetUniformLocation(p.id, "wideScale");
+            p.texScale = glGetUniformLocation(p.id, "TS");
             p.vsRanges = Ranges(p.id, *call.vs, "VC");
             p.psRanges = Ranges(p.id, *call.ps, "PC");
             for (int i = 0; i < 32; i++)
@@ -294,6 +297,14 @@ namespace renderer
             return (frame && currentFrame + 1 == frame) || (forcedDebugFrame && currentFrame + 1 == forcedDebugFrame);
         }
 
+        // résolution interne : DMC3_SCALE=1..4 multiplie toutes les cibles de rendu du jeu (1280x720 -> 3840x2160 à 3).
+        // Les tailles suivies par le code restent celles du jeu ; seuls le stockage, les viewports et les copies changent.
+        uint32_t Scale()
+        {
+            static uint32_t scale = [] { const char* e = getenv("DMC3_SCALE"); int v = e ? atoi(e) : 1; return uint32_t(std::clamp(v, 1, 4)); }();
+            return scale;
+        }
+
         GLuint MakeTexture(uint32_t width, uint32_t height)
         {
             GLuint id;
@@ -318,7 +329,7 @@ namespace renderer
                 if (!s.texture)
                     glGenTextures(1, &s.texture);
                 glBindTexture(GL_TEXTURE_2D, s.texture);
-                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, t.width, t.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, t.width * Scale(), t.height * Scale(), 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
                 s.width = t.width;
@@ -334,7 +345,6 @@ namespace renderer
         // Os desenhos seguidos costumam ter o mesmo framebuffer, programa, estado e texturas: só chama o GL quando muda.
         // Clear, Resolve, Present e os desenhos por cima (controles, aviso de estilo) mexem no estado por conta própria
         // e marcam tudo como desconhecido (MarkDirty).
-        bool skipFrame = false;   // quadro sendo pulado (ver Present)
         bool stateKnown = false;
         GLuint boundFramebuffer = 0, boundProgram = 0;
         RenderState lastState;
@@ -374,7 +384,7 @@ namespace renderer
                 {
                     glGenRenderbuffers(1, &rb);
                     glBindRenderbuffer(GL_RENDERBUFFER, rb);
-                    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
+                    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width * Scale(), height * Scale());
                 }
                 glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, rb);
             }
@@ -529,6 +539,11 @@ namespace renderer
                 min = GL_NEAREST;
             }
             glSamplerParameteri(id, GL_TEXTURE_MIN_FILTER, min);
+#ifdef __APPLE__
+            // sols et murs vus de biais : filtrage anisotrope 16x (GL_TEXTURE_MAX_ANISOTROPY)
+            if (hasMips && linear && !depth && !getenv("DMC3_NO_ANISO"))
+                glSamplerParameteri(id, 0x84FE, 16);
+#endif
             return id;
         }
 
@@ -569,6 +584,21 @@ namespace renderer
             std::vector<uint8_t> pixels(size_t(w) * h * 4);
             glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
             glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+#ifdef __APPLE__
+            if (!getenv("DMC3_INPUT_SCRIPT"))   // les tests gardent le format brut
+            {
+                for (int y = 0; y < h / 2; y++)
+                    std::swap_ranges(&pixels[size_t(y) * w * 4], &pixels[size_t(y + 1) * w * 4], &pixels[size_t(h - 1 - y) * w * 4]);
+                for (size_t i = 3; i < pixels.size(); i += 4)
+                    pixels[i] = 255;
+                std::string png = std::string(path, strrchr(path, '.') ? strrchr(path, '.') - path : strlen(path)) + ".png";
+                SDL_Surface* image = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32, pixels.data(), w * 4);
+                SDL_SavePNG(image, png.c_str());
+                SDL_DestroySurface(image);
+                fprintf(stderr, "[gl] capture dans %s\n", png.c_str());
+                return;
+            }
+#endif
             if (FILE* f = fopen(path, "wb"))
             {
                 // formato simples: "RGBA" + largura + altura (u32 LE) + linhas de baixo para cima
@@ -656,12 +686,15 @@ namespace renderer
             }
             if (s.viewport && s.viewportW > 0 && s.viewportH > 0)
             {
-                glViewport(GLint(s.viewportX), GLint(s.viewportY), GLsizei(s.viewportW), GLsizei(s.viewportH));
+                {
+                    const float k = float(Scale());
+                    glViewport(GLint(s.viewportX * k), GLint(s.viewportY * k), GLsizei(s.viewportW * k), GLsizei(s.viewportH * k));
+                }
                 glDepthRangef(s.depthMin, s.depthMax);
             }
             else
             {
-                glViewport(0, 0, t.width, t.height);
+                glViewport(0, 0, t.width * Scale(), t.height * Scale());
                 glDepthRangef(0, 1);
             }
         }
@@ -693,7 +726,16 @@ namespace renderer
         // DMC3_WINDOW=<largura>x<altura>: outro tamanho de janela (por exemplo, para testar o widescreen no PC)
         if (const char* size = getenv("DMC3_WINDOW"))
             sscanf(size, "%dx%d", &WindowWidth, &WindowHeight);
+#ifdef __APPLE__
+        // plein écran Retina par défaut ; fenêtre pour les tests ou avec DMC3_WINDOW. F11 ou Cmd+F bascule.
+        const bool windowed = !getenv("DMC3_FULLSCREEN") && (getenv("DMC3_WINDOW") || getenv("DMC3_INPUT_SCRIPT") || getenv("DMC3_WINDOWED"));
+        window = SDL_CreateWindow("DMC3", WindowWidth, WindowHeight, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE |
+            SDL_WINDOW_HIGH_PIXEL_DENSITY | (windowed ? 0 : SDL_WINDOW_FULLSCREEN));
+        if (!windowed)
+            SDL_HideCursor();
+#else
         window = SDL_CreateWindow("Devil May Cry 3 (recompilado)", WindowWidth, WindowHeight, SDL_WINDOW_OPENGL);
+#endif
 #endif
         context = window ? SDL_GL_CreateContext(window) : nullptr;
         if (!context)
@@ -800,6 +842,8 @@ namespace renderer
             wide = 16.0f * WindowHeight / (9.0f * WindowWidth);
         glUniform1f(program.wideScale, wide);
 
+        if (dumpTexturesRequested)
+            textureDumpFrame = currentFrame + 1;
         for (uint32_t i = 0; i < 32; i++)
             if (call.ps->textureMask >> i & 1)
             {
@@ -821,6 +865,16 @@ namespace renderer
                     DumpTexture(call.textures[i], i, call.psKey);
             }
         glActiveTexture(GL_TEXTURE0);
+        // coordonnées en texels : les textures issues d'une cible de rendu sont Scale() fois plus grandes que pour le jeu
+        if (program.texScale >= 0)
+        {
+            uint32_t enlarged = 0;
+            for (uint32_t i = 0; i < 32; i++)
+                if ((call.ps->textureMask >> i & 1) && boundTextures[i] != whiteTexture && resolved.count(call.textures[i].address))
+                    enlarged |= 1u << i;
+            glUniform2f(program.texScale, float(Scale()), 0.0f);
+            glUniform1uiv(glGetUniformLocation(program.id, "TSM"), 1, &enlarged);
+        }
 
         if (DebugFrame())
             fprintf(stderr, "[debug] desenho: prim %u, %u vértices, %zu índices, %zu atributos, RT %08X %ux%u DS %08X, viewport %s "
@@ -891,6 +945,17 @@ namespace renderer
                         ringUsed = 0;
                         ringGeneration++;
                     }
+#ifdef __APPLE__
+                    // le pilote d'Apple attend le GPU à chaque glBufferSubData sur un tampon en cours d'usage ; cette
+                    // plage n'a jamais servi depuis la dernière réallocation, l'écriture directe est donc sûre
+                    if (void* p = glMapBufferRange(GL_ARRAY_BUFFER, GLintptr(ringUsed), GLsizeiptr(bytes),
+                            GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT))
+                    {
+                        memcpy(p, s.data.data(), bytes);
+                        glUnmapBuffer(GL_ARRAY_BUFFER);
+                    }
+                    else
+#endif
                     glBufferSubData(GL_ARRAY_BUFFER, GLintptr(ringUsed), GLsizeiptr(bytes), s.data.data());
                     s.ringOffset = uint32_t(ringUsed);
                     ringUsed = (ringUsed + bytes + 255) & ~size_t(255);
@@ -1025,7 +1090,7 @@ namespace renderer
                 if (!r.texture)
                     glGenTextures(1, &r.texture);
                 glBindTexture(GL_TEXTURE_2D, r.texture);
-                glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, destWidth, destHeight, 0, GL_DEPTH_STENCIL,
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, destWidth * Scale(), destHeight * Scale(), 0, GL_DEPTH_STENCIL,
                     GL_UNSIGNED_INT_24_8, nullptr);
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -1042,7 +1107,7 @@ namespace renderer
             glDisable(GL_SCISSOR_TEST);
             glDepthMask(GL_TRUE);
             glStencilMask(0xFF);
-            uint32_t w = std::min(destWidth, target.width), h = std::min(destHeight, target.height);
+            uint32_t w = std::min(destWidth, target.width) * Scale(), h = std::min(destHeight, target.height) * Scale();
             glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT, GL_NEAREST);
             glBindFramebuffer(GL_FRAMEBUFFER, source);
             return;
@@ -1057,7 +1122,7 @@ namespace renderer
                 r.texture = MakeTexture(destWidth, destHeight);
             r.depth = false;
             glBindTexture(GL_TEXTURE_2D, r.texture);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, destWidth, destHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, destWidth * Scale(), destHeight * Scale(), 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
             r.width = destWidth;
             r.height = destHeight;
         }
@@ -1067,7 +1132,7 @@ namespace renderer
         glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r.texture, 0);
         glDisable(GL_SCISSOR_TEST);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        uint32_t w = std::min(destWidth, target.width), h = std::min(destHeight, target.height);
+        uint32_t w = std::min(destWidth, target.width) * Scale(), h = std::min(destHeight, target.height) * Scale();
         glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         if (DebugFrame() && getenv("DMC3_DUMP_RESOLVES"))
         {
@@ -1253,16 +1318,6 @@ namespace renderer
         return DebugFrame();
     }
 
-    // ---- pular quadros ----
-    // O jogo anda por quadro (as cutscenes em tempo real também), mas o áudio anda pelo relógio. Num aparelho que não
-    // sustenta 60 quadros/s, cada quadro atrasado deixa a imagem para trás do som. Quando o jogo atrasa mais de um
-    // quadro, o próximo é processado sem desenhar (Draw, Clear, Resolve e a apresentação não fazem nada): o jogo
-    // recupera o tempo e a sincronia com o áudio se mantém. No máximo um quadro pulado a cada dois.
-    bool SkippingFrame()
-    {
-        return skipFrame;
-    }
-
     void PresentImage(uint64_t frame, uint32_t frontBuffer)
     {
         // a imagem do console tem a linha 0 em cima; a janela do GL, embaixo
@@ -1301,7 +1356,7 @@ namespace renderer
             {
                 glBindFramebuffer(GL_READ_FRAMEBUFFER, copyFbo);
                 glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, c->second.texture, 0);
-                glBlitFramebuffer(0, 0, c->second.width, c->second.height, OutX, OutY + OutH, OutX + OutW, OutY, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+                glBlitFramebuffer(0, 0, c->second.width * Scale(), c->second.height * Scale(), OutX, OutY + OutH, OutX + OutW, OutY, GL_COLOR_BUFFER_BIT, GL_LINEAR);
                 r = resolved.end();
                 goto shown;
             }
@@ -1310,7 +1365,7 @@ namespace renderer
         {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, copyFbo);
             glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r->second.texture, 0);
-            glBlitFramebuffer(0, 0, r->second.width, r->second.height, OutX, OutY + OutH, OutX + OutW, OutY, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+            glBlitFramebuffer(0, 0, r->second.width * Scale(), r->second.height * Scale(), OutX, OutY + OutH, OutX + OutW, OutY, GL_COLOR_BUFFER_BIT, GL_LINEAR);
         }
         else
         {
@@ -1398,71 +1453,15 @@ namespace renderer
             requestedShot.clear();
         }
         // DMC3_SCREENSHOT=<quadro>[,<quadro>...]: grava <DMC3_SCREENSHOT_DIR ou .>/shot_<quadro>.rgba
-        if (const char* list = getenv("DMC3_SCREENSHOT"))
-        {
-            for (const char* p = list; *p;)
-            {
-                char* end;
-                unsigned long long f = strtoull(p, &end, 10);
-                if (f == frame)
-                {
-                    char path[512];
-                    snprintf(path, sizeof(path), "%s/shot_%llu.rgba", getenv("DMC3_SCREENSHOT_DIR") ? getenv("DMC3_SCREENSHOT_DIR") : ".", f);
-                    SaveScreenshot(path);
-                }
-                p = *end ? end + 1 : end;
-            }
-        }
+        if (const std::string shot = ListedShot(frame); !shot.empty())
+            SaveScreenshot((std::string(getenv("DMC3_SCREENSHOT_DIR") ? getenv("DMC3_SCREENSHOT_DIR") : ".") + "/" + shot + ".rgba").c_str());
         SDL_GL_SwapWindow(window);
     }
 
-    void Present(uint64_t frame, uint32_t frontBuffer)
+    void BeforePresent()
     {
         EnsureWindow();
         MarkDirty();
-        bool skipped = skipFrame;
-        // DMC3_SLOW_TEST=<ms>: atraso artificial em cada quadro desenhado, para simular um aparelho com GPU ou driver
-        // mais lento (os quadros pulados não têm esse custo, como num aparelho de verdade)
-        static const int slowTest = getenv("DMC3_SLOW_TEST") ? atoi(getenv("DMC3_SLOW_TEST")) : 0;
-        if (skipped)
-        {
-            gpu::profile.skipped++;
-        }
-        else
-        {
-            PresentImage(frame, frontBuffer);
-            if (slowTest > 0)
-                SDL_Delay(Uint32(slowTest));
-        }
-        // o jogo conta o tempo em quadros de 60 Hz: o relógio ideal avança 1/60 s por quadro. Adiantado, espera;
-        // atrasado, guarda o atraso (até 100 ms; mais que isso é carregamento ou pausa, e o relógio recomeça)
-        static uint64_t ideal = 0;
-        constexpr uint64_t FrameNs = 1000000000ull / 60;
-        uint64_t now = SDL_GetTicksNS();
-        ideal = ideal && now < ideal + FrameNs + 100000000ull ? ideal + FrameNs : now;
-        if (now < ideal)
-            SDL_DelayPrecise(ideal - now);
-        bool behind = now > ideal + FrameNs;
-        skipFrame = touch::FrameSkip() && behind && !skipped;
-        SDL_Event e;
-        while (SDL_PollEvent(&e))
-        {
-            if (e.type == SDL_EVENT_QUIT)
-            {
-                fprintf(stderr, "[gl] janela fechada\n");
-                fflush(stderr);
-                std::exit(0);
-            }
-            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && (e.key.scancode == SDL_SCANCODE_F12 || e.key.scancode == SDL_SCANCODE_P || e.key.scancode == SDL_SCANCODE_PRINTSCREEN))
-            {
-                char name[64];
-                snprintf(name, sizeof(name), "f12_%llu", (unsigned long long)frame + 1);
-                fprintf(stderr, "[gl] F12: capturando o quadro %llu\n", (unsigned long long)frame + 1);
-                RequestScreenshot(name);
-                textureDumpFrame = frame + 1;
-            }
-            input::HandleEvent(e);
-        }
-        input::Update(frame);
+        dumpTexturesRequested = false;
     }
 }

@@ -290,6 +290,21 @@ namespace videoplayer
             Destroy(p);
     }
 
+    void Pause(bool on)
+    {
+        static uint64_t since = 0;
+        std::lock_guard guard(playerLock);
+        const uint64_t now = SDL_GetTicksNS();
+        if (current && current->started)
+        {
+            if (current->audio)
+                on ? SDL_PauseAudioStreamDevice(current->audio) : SDL_ResumeAudioStreamDevice(current->audio);
+            if (!on && since)
+                current->startNs += now - since;
+        }
+        since = on ? now : 0;
+    }
+
     bool Playing()
     {
         std::lock_guard guard(playerLock);

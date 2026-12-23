@@ -34,6 +34,10 @@ namespace xenos
         bool ok = false;
         bool pixel = false;
         std::string body;                 // GLSL sem a linha #version
+        // Metal : les fonctions vs_main / ps_main, sans le prélude (renderer_metal.mm). Les constantes lues y sont tassées :
+        // VC[k] / PC[k] est la constante constantList[k] du jeu
+        std::string msl;
+        std::vector<uint16_t> constantList;
         std::string error;
         std::vector<VertexFetch> fetches;
         uint32_t textureMask = 0;         // fetch constants de textura usadas

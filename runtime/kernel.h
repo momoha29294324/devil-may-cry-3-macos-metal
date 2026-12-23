@@ -116,4 +116,6 @@ namespace kernel
 
     inline void Store32(uint32_t address, uint32_t value) { *Guest<uint32_t>(address) = __builtin_bswap32(value); }
     inline uint32_t Load32(uint32_t address) { return __builtin_bswap32(*Guest<uint32_t>(address)); }
+
+    void PauseAudio(bool on);   // kernel_audio.cpp
 }

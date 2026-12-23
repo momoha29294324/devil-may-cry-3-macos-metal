@@ -9,6 +9,10 @@
 #ifdef __ANDROID__
 #include <android/sharedmem.h>
 #endif
+#ifdef __APPLE__
+#include <fcntl.h>
+#include <string>
+#endif
 #endif
 #include <cstdlib>
 #include <mutex>
@@ -105,6 +109,14 @@ namespace kernel
         }
 #ifdef __ANDROID__
         int fd = ASharedMemory_create("dmc3-physical", PhysicalSize);
+#elif defined(__APPLE__)
+        // macOS n'a pas memfd_create : objet de mémoire partagée nommé, dont le nom est retiré aussitôt
+        const std::string name = "/dmc3-" + std::to_string(getpid());
+        int fd = shm_open(name.c_str(), O_RDWR | O_CREAT | O_EXCL, 0600);
+        if (fd >= 0)
+            shm_unlink(name.c_str());
+        if (fd >= 0 && ftruncate(fd, off_t(PhysicalSize)) != 0)
+            fd = -1;
 #else
         int fd = memfd_create("dmc3-physical", 0);
         if (fd >= 0 && ftruncate(fd, off_t(PhysicalSize)) != 0)

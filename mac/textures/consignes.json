@@ -1,0 +1,100 @@
+{
+ "_": "Consignes ajoutées à la demande de couleur. _nettoyer : tramage enlevé avant l'envoi, avec sa force. _sans_ia : dégradé simplement lissé. _grain : part du grain fin gardée (couleur et relief), pour le crépi et la pierre. _garder : zones [x0,y0,x1,y1] où l'original adouci vaut mieux que l'image refaite (débris, étiquettes). _formes : échelle, en texels, au-dessus de laquelle les formes viennent de l'original.",
+ "B30B0F4A482DD075": "These are the parts of a vintage 1940s jukebox: varnished wood sides, curved cream translucent plastic tubes lit from inside, red plastic strips, chrome and brass trims, a wire-mesh speaker grille, rows of cream piano-key buttons separated by dark wood, black mechanism behind glass. Redraw every part as that real material with perfectly clean, smooth, continuous edges: straight lines straight, curves curved, buttons identical and evenly spaced. No jagged edges, no speckles, no melted shapes. Exact same layout and colours.",
+ "A8D021DA0345E316": "Render smooth, continuous dark greyscale gradients with zero banding and remove all stray coloured pixels along the left border. Preserve the exact positions and soft falloff of the faint white highlights on a pure black background.",
+ "AECFAE3281BBAF30": "Parts, each in its own rectangle: burgundy painted moulding, dark carved wood with a scroll (volute), grey cut stone blocks, dark ornamental frieze, plain burgundy panel. Carved wood is one smooth continuous dark brown surface with soft highlights on the ridges: no pink or grey pixels. The stone is real fine-grained limestone. The burgundy panel is smooth matte paint. No checkerboard, no speckles, no melted blotches.",
+ "076ADCE5943946F5": "These are guitar amplifiers and speaker cabinets. Restore fine woven dark speaker-grille fabric on the lower-left amplifier instead of smoothing it flat. Keep small badges clean and sharp without inventing garbled letters.",
+ "08F79DFC4FCED5C5": "This is the skin map of a stylised action-game hero, seen flat. Keep HIS face, do not replace it with a generic man: very narrow, half-closed pale ice-blue eyes with a hard cold stare, low angular pale eyebrows slanting down to the nose, long straight sharp nose with a strong shadow, thin closed lips with a slight smirk (not pink, no lipstick), long lean jaw, clean shaven, pale smooth skin, no freckles, no stubble, no hair painted on the forehead. The dark wedge on the forehead is the shadow of his fringe: keep its exact shape. Eyes, nose and mouth stay at exactly the same place and size. The torso and shoulders are clean natural skin with subtle pores and smooth anatomical shading, without blotches.",
+ "10BAC4D66A50C5A6": "Parts, each in its own rectangle on white: round drum skin (smooth, off-white, evenly worn), cymbal with fine concentric grooves, chrome drum shell with tension rods, metal poles, wooden strips, dark grey felt panel (upper middle, uniform fine felt, no specks), a warm glowing lamp glass (smooth gradient from amber edge to white centre), black panel with simple engraved ornaments. Metals have smooth, believable brushed or chromed reflections. No speckles, no dither, no melted shapes.",
+ "6F6A330860CB8ACF": "Liquor bottles, two electric guitars, small lamp reflectors, a carved door. Glass and liquid are smooth and clear. Keep only the big words already readable on the labels, spelled exactly as in the input; every smaller text line becomes a plain thin horizontal line, never invented letters. The lamp reflectors are smooth polished metal with clean round gradients. The arched door is carved dark wood panels with clean mouldings.",
+ "_nettoyer": {
+  "08F79DFC4FCED5C5": 1.0,
+  "0286F20C3D7EAE7A": 1.0,
+  "B30B0F4A482DD075": 1.2,
+  "AECFAE3281BBAF30": 1.4,
+  "10BAC4D66A50C5A6": 1.4,
+  "6F6A330860CB8ACF": 1.1
+ },
+ "_sans_ia": {
+  "A8D021DA0345E316": 2.0
+ },
+ "0286F20C3D7EAE7A": "A worn dark red leather coat with black straps and silver buckles, white fur trims, dull gold embroidery along the hem. Leather has soft continuous folds and fine creases, the embroidery is a clean continuous scrolling thread, the buckles are crisp metal. The torn edges against white keep exactly the same outline.",
+ "_grain": {
+  "A193554F6CFE6A11": 0.45,
+  "B04FAEA74408443C": 0.45,
+  "EB3D8C6D258C7E45": 0.7,
+  "10BAC4D66A50C5A6": 0.7
+ },
+ "_garder": {
+  "6988251D9782C58A": [
+   [
+    0.75,
+    0,
+    1,
+    0.125
+   ],
+   [
+    0.5,
+    0.125,
+    0.75,
+    0.25
+   ]
+  ],
+  "6F6A330860CB8ACF": [
+   [
+    0.365,
+    0.335,
+    0.445,
+    0.4
+   ]
+  ]
+ },
+ "_formes": {
+  "08F79DFC4FCED5C5": 1.5
+ },
+ "_salle_1": [
+  "0286F20C3D7EAE7A",
+  "076ADCE5943946F5",
+  "08F79DFC4FCED5C5",
+  "09EFF31474DB8F0F",
+  "10BAC4D66A50C5A6",
+  "17D493C42A757BE0",
+  "1E6072EA6E1F9498",
+  "243FFC9E2FEB91CA",
+  "262CC576BCEC9F7F",
+  "2900C8A85C537BAA",
+  "37A6E2D8F093D02B",
+  "37F910B8CA298E16",
+  "3AC9B2FDF0C19D0B",
+  "46FD427560670DA3",
+  "4DD2470055754887",
+  "5035410928D9569B",
+  "5668474012338DBA",
+  "67194EB492CEFD38",
+  "6771C0FCA543B93E",
+  "6988251D9782C58A",
+  "6F6A330860CB8ACF",
+  "714BED55255B6D4A",
+  "752E5E5BC3745A56",
+  "84442E6C4D321489",
+  "88D1CA648264B315",
+  "8CA7AF6BE208DAEA",
+  "8CB55FD22581D245",
+  "9F1F22A2219681E0",
+  "A193554F6CFE6A11",
+  "A2A7BBE118AB7A28",
+  "A563425D3E3B85B3",
+  "A68EA7CF0F0F54A0",
+  "A82BB6F6A960D127",
+  "A8D021DA0345E316",
+  "AAAB8233CF7C94D0",
+  "AECFAE3281BBAF30",
+  "B04FAEA74408443C",
+  "B30B0F4A482DD075",
+  "C2909087B962E616",
+  "EB3D8C6D258C7E45",
+  "EC1053CFC9D25287",
+  "F1C6A66E904BDB9A",
+  "FE9DD8BE73FDBA39"
+ ]
+}

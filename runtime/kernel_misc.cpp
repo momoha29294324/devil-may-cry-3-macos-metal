@@ -1,6 +1,8 @@
 // Funções simples do kernel: processo, TLS, seções críticas, tempo, strings e depuração.
 #include "kernel.h"
 
+#include <ctime>
+
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -122,6 +124,19 @@ KERNEL_IMPL(KeLeaveCriticalRegion)
 }
 
 // ---- tempo ----
+// void RtlTimeToTimeFields(const int64_t* Time, TIME_FIELDS*) : 8 mots de 16 bits (année, mois, jour, heure, minute, seconde, ms, jour de
+// la semaine), en heure locale. Date affichée dans les sauvegardes
+KERNEL_IMPL(RtlTimeToTimeFields)
+{
+    const uint64_t filetime = __builtin_bswap64(*kernel::Guest<uint64_t>(ctx.r3.u32));
+    const time_t seconds = time_t(int64_t(filetime / 10000000) - 11644473600ll);
+    tm t{};
+    localtime_r(&seconds, &t);
+    const int fields[8] = { t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec, int(filetime / 10000 % 1000), t.tm_wday };
+    for (uint32_t i = 0; i < 8; i++)
+        *kernel::Guest<uint16_t>(ctx.r4.u32 + 2 * i) = __builtin_bswap16(uint16_t(fields[i]));
+}
+
 // void KeQuerySystemTime(int64_t* Time): FILETIME (100 ns desde 1601)
 KERNEL_IMPL(KeQuerySystemTime)
 {

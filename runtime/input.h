@@ -7,6 +7,7 @@ union SDL_Event;
 
 namespace input
 {
+    void Rumble(uint16_t low, uint16_t high);   // vibrations de la manette (échelle XInput)
     // botões do XInput (XINPUT_GAMEPAD_*)
     enum : uint16_t
     {
@@ -32,4 +33,7 @@ namespace input
 
     // marca um evento do jogo no quadro atual, para entradas do DMC3_INPUT_SCRIPT relativas a ele ("evento+N:...")
     void Mark(const char* event);
+
+    // image où l'événement a été marqué (0 = pas encore)
+    uint64_t MarkedFrame(const char* event);
 }

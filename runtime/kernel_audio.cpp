@@ -308,3 +308,10 @@ KERNEL_IMPL(XAudioGetVoiceCategoryVolume)
     kernel::Store32(ctx.r4.u32, bits);
     ctx.r3.u64 = 0;
 }
+
+// jeu en pause (fenêtre cachée) : la file reste pleine, donc DriverLoop attend et le jeu ne mixe plus rien
+void kernel::PauseAudio(bool on)
+{
+    if (stream)
+        on ? SDL_PauseAudioStreamDevice(stream) : SDL_ResumeAudioStreamDevice(stream);
+}

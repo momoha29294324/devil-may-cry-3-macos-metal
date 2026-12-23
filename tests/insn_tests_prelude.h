@@ -85,19 +85,29 @@ struct Test
 
 static int run_all(const Test* tests, size_t count)
 {
+    // SHARD=i/n : ne lance qu'un test sur n (exécution en parallèle)
+    unsigned shard = 0, shards = 1;
+    if (const char* s = getenv("SHARD"))
+        sscanf(s, "%u/%u", &shard, &shards);
     const size_t memSize = 0x20000;
     std::vector<uint8_t> M(memSize), mem(memSize);
     for (size_t t = 0; t < count; t++)
     {
+        if (t % shards != shard)
+            continue;
         current = tests[t].name;
         int before = failures;
         for (int iter = 0; iter < 20000; iter++)
         {
             static PPCContext pre, ctx;
             randomize_regs(pre, tests[t].mode);
-            for (auto& b : M) b = uint8_t(rng());
+            // seules les instructions mémoire (mode 1) lisent ou écrivent M
+            if (tests[t].mode == 1)
+            {
+                for (size_t i = 0; i < memSize; i += 8) { uint64_t r = rng(); memcpy(&M[i], &r, 8); }
+                mem = M;
+            }
             ctx = pre;
-            mem = M;
             bool taken = false;
             tests[t].run(ctx, mem.data(), taken);
             tests[t].check(pre, ctx, M.data(), mem.data(), taken);

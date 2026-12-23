@@ -1,0 +1,1 @@
+grep -E 'quadro [0-9]+:' $1/log.txt | sed -E 's/.*quadro ([0-9]+):.*clears.*; ([0-9.]+) quadros.s.*jogo ([0-9.]+) ms.*GL ([0-9.]+) ms, apresent[^ ]* ([0-9.]+) ms, ([0-9]+) pulados.*envio ([0-9.]+) ms.*/img \1  \2 fps  jeu \3  GL \4  envoi \7  sautees \6/' | awk '$2>2200'

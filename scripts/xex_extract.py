@@ -2,28 +2,19 @@
 # desfaz a compressão "basic". A compressão LZX ("normal") não é suportada.
 # Usa o AES do próprio Windows (bcrypt.dll), sem bibliotecas externas.
 # Uso: python -I xex_extract.py <entrada.xex> <saida.pe>
-import ctypes, struct, sys
+import struct, subprocess, sys
 
 RETAIL_KEY = bytes.fromhex('20B185A59D28FDC340583FBB0896BF91')
 DEVKIT_KEY = bytes(16)
 
 
 def aes(key, data, mode):
-    bc = ctypes.WinDLL('bcrypt')
-    alg, hkey = ctypes.c_void_p(), ctypes.c_void_p()
-    assert bc.BCryptOpenAlgorithmProvider(ctypes.byref(alg), 'AES', None, 0) == 0
-    m = ('ChainingModeECB' if mode == 'ecb' else 'ChainingModeCBC') + '\0'
-    mb = m.encode('utf-16-le')
-    assert bc.BCryptSetProperty(alg, 'ChainingMode', mb, len(mb), 0) == 0
-    assert bc.BCryptGenerateSymmetricKey(alg, ctypes.byref(hkey), None, 0, key, len(key), 0) == 0
+    # AES-128 sans remplissage, par la commande openssl (macOS/Linux)
     n = len(data) & ~15
-    buf = ctypes.create_string_buffer(bytes(data[:n]), n)
-    iv = ctypes.create_string_buffer(16) if mode == 'cbc' else None
-    out = ctypes.c_ulong()
-    assert bc.BCryptDecrypt(hkey, buf, n, None, iv, 16 if iv else 0, buf, n, ctypes.byref(out), 0) == 0
-    bc.BCryptDestroyKey(hkey)
-    bc.BCryptCloseAlgorithmProvider(alg, 0)
-    return buf.raw[:n] + bytes(data[n:])
+    cmd = ['openssl', 'enc', '-d', '-aes-128-' + mode, '-K', key.hex(), '-nopad']
+    if mode == 'cbc':
+        cmd += ['-iv', '0' * 32]
+    return subprocess.run(cmd, input=bytes(data[:n]), stdout=subprocess.PIPE, check=True).stdout + bytes(data[n:])
 
 
 def headers(d):

@@ -9,7 +9,10 @@
 #include "xenos_shader.h"
 
 #include <cstdint>
+#include <string>
 #include <vector>
+
+struct SDL_Window;
 
 namespace renderer
 {
@@ -67,6 +70,16 @@ namespace renderer
         uint32_t depthWidth = 0, depthHeight = 0;   // tamanho da superfície de profundidade (0 = o mesmo da cor)
     };
 
+    // Metal : où se trouvent les données d'un flux (renderer_metal.mm). owned = tampon propre au flux, sinon une tranche du
+    // tampon de l'image
+    struct GpuSlice
+    {
+        void* buffer = nullptr;
+        uint32_t offset = 0, version = ~0u;
+        uint64_t frame = 0;   // dernière image rendue qui l'a utilisé
+        bool owned = false;
+    };
+
     // vértices de um atributo já convertidos para vec4 (gpu.cpp guarda e reaproveita enquanto a memória do console não
     // muda). version muda quando data muda; o renderer mantém o buffer do GL e só reenvia quando a versão mudou
     struct VertexStream
@@ -78,6 +91,7 @@ namespace renderer
         // os que se repetem iguais em quadros seguidos ganham buffer próprio
         bool transient = false;
         uint32_t ringOffset = 0, ringVersion = ~0u, ringGeneration = ~0u;   // onde e qual versão está no circular
+        GpuSlice gpu;
     };
 
     // índices de um desenho (0xFFFFFFFF reinicia a tira), com o mesmo esquema de versão
@@ -87,6 +101,7 @@ namespace renderer
         uint32_t version = 0;
         uint32_t glBuffer = 0, glVersion = ~0u;
         uint32_t glPrimitive = 0, glCount = 0;   // quads viram triângulos ao enviar: guarda a forma enviada
+        GpuSlice gpu;
     };
 
     // libera o buffer do GL de um fluxo que saiu da cache
@@ -127,4 +142,32 @@ namespace renderer
     void RequestScreenshot(const char* name);
     // quadro em que o diagnóstico detalhado está ligado (DMC3_DEBUG_FRAME ou um RequestScreenshot)
     bool DetailedFrame();
+
+    // ---- deux moteurs derrière la même interface (renderer.cpp choisit : DMC3_RENDERER=metal ou opengl) ----
+#define DMC3_RENDERER_FUNCTIONS                                                                                          \
+    void EnsureWindow();                                                                                                 \
+    void Draw(const DrawCall& call);                                                                                     \
+    void Clear(const Target& target, uint32_t flags, const float color[4], float z, uint32_t stencil);                   \
+    void Resolve(const Target& target, uint32_t destAddress, uint32_t destWidth, uint32_t destHeight, bool depth);       \
+    void PresentImage(uint64_t frame, uint32_t frontBuffer);                                                             \
+    void BeforePresent();                                                                                                \
+    void RequestScreenshot(const char* name);                                                                            \
+    bool DetailedFrame();                                                                                                \
+    void Forget(VertexStream& stream);                                                                                   \
+    void Forget(IndexStream& stream);
+    namespace gl { DMC3_RENDERER_FUNCTIONS }
+#ifdef __APPLE__
+    namespace metal
+    {
+        DMC3_RENDERER_FUNCTIONS
+        void Toggle(int what);   // pendant le jeu : 0 agrandissement MetalFX (Cmd+F7), 1 génération d'images (Cmd+F8)
+    }
+#endif
+    extern SDL_Window* window;
+    extern bool skipFrame;             // image sautée (retard du jeu)
+    extern bool dumpTexturesRequested; // F12 : enregistrer aussi les textures de l'image suivante
+    // tests, relatifs à un événement du jeu : DMC3_FAST_UNTIL=missao (avance rapide jusque-là, une image sur 8 dessinée) et
+    // DMC3_SCREENSHOT=missao+100,2500 (images à capturer). Donne le nom de la capture, ou "" si l'image n'est pas demandée
+    bool FastForward();
+    std::string ListedShot(uint64_t frame);
 }

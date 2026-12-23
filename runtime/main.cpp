@@ -2,6 +2,12 @@
 // chama o ponto de entrada do XEX no código recompilado.
 #include "kernel.h"
 #include "android_setup.h"
+#include "xex_convert.h"
+#include "watcher.h"
+#ifdef __APPLE__
+#include <execinfo.h>
+#include <sys/ucontext.h>
+#endif
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>   // no Android, o main vira SDL_main, chamado pela atividade Java do SDL
@@ -14,6 +20,7 @@
 #include <unistd.h>
 #endif
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -36,6 +43,9 @@ namespace
         fprintf(stderr, "\n[crash] chamada indireta para 0x%08X, que não é uma função recompilada (ctr=%08X, retorno em %08X)\n",
             ctx.ctr.u32, ctx.ctr.u32, uint32_t(ctx.lr));
         fflush(stderr);
+#ifdef __APPLE__
+        abort();   // passe par OnSignal : pile complète et analyse
+#endif
         std::_Exit(4);
     }
 
@@ -144,15 +154,31 @@ namespace
         return EXCEPTION_CONTINUE_SEARCH;
     }
 #else
-    void OnSignal(int signal, siginfo_t* info, void*)
+    void OnSignal(int signal, siginfo_t* info, void* context)
     {
+#ifdef __APPLE__
+        static std::atomic_flag once = ATOMIC_FLAG_INIT;
+        if (once.test_and_set())
+            for (;;)
+                pause();   // un autre thread plante pendant l'analyse du premier
+#endif
         uintptr_t address = reinterpret_cast<uintptr_t>(info->si_addr);
         fprintf(stderr, "\n[crash] sinal %d", signal);
         if (address >= uintptr_t(kernel::Base) && address < uintptr_t(kernel::Base) + PPC_MEMORY_SIZE)
             fprintf(stderr, " no endereço do console 0x%08llX\n", (unsigned long long)(address - uintptr_t(kernel::Base)));
         else
             fprintf(stderr, " em %p\n", info->si_addr);
+#ifdef __APPLE__
+        uintptr_t pc = uintptr_t(static_cast<ucontext_t*>(context)->uc_mcontext->__ss.__pc);
+        fprintf(stderr, "[crash] host %p, perto de sub_%08X\n", reinterpret_cast<void*>(pc), kernel::GuestFunctionAt(pc));
+        fflush(stderr);
+        void* frames[40];
+        backtrace_symbols_fd(frames, backtrace(frames, 40), 2);
+#endif
         ReportGuestState();
+#ifdef __APPLE__
+        watcher::Crashed();
+#endif
         _exit(3);
     }
 #endif
@@ -190,6 +216,56 @@ namespace
             }
             fclose(f);
         }
+#elif defined(__APPLE__)
+        // macOS : données, sauvegardes et journal dans ~/Library/Application Support/DMC3
+        // (DMC3_HOME pour un autre dossier). DMC3.pe est produit une seule fois à partir de DMC3.xex.
+        static std::string root = getenv("DMC3_HOME") ? getenv("DMC3_HOME")
+            : std::string(getenv("HOME") ? getenv("HOME") : ".") + "/Library/Application Support/DMC3";
+        static std::string image = root + "/DMC3.pe";
+        imagePath = image.c_str();
+        setenv("DMC3_DISC", root.c_str(), 0);
+        setenv("DMC3_SAVE_DIR", (root + "/saves").c_str(), 0);
+        // reglages.txt : une ligne NOM=valeur par réglage (une variable déjà définie garde la priorité)
+        if (FILE* f = fopen((root + "/reglages.txt").c_str(), "r"))
+        {
+            char line[256];
+            while (fgets(line, sizeof(line), f))
+            {
+                line[strcspn(line, "\r\n")] = 0;
+                char* eq = strchr(line, '=');
+                if (line[0] == '#' || !eq)
+                    continue;
+                *eq = 0;
+                setenv(line, eq + 1, 0);
+            }
+            fclose(f);
+        }
+        setenv("DMC3_SCALE", "2", 0);   // 2560x1440 : 60 images/s sur M5 (3 = 4K, trop lourd)
+        // un dossier par partie : journal, captures, analyses et résumé (runtime/watcher.cpp)
+        const std::string session = watcher::Start(getenv("DMC3_REPORT_DIR") ? getenv("DMC3_REPORT_DIR") : root);
+        setenv("DMC3_SCREENSHOT_DIR", session.c_str(), 0);
+        setenv("DMC3_LOG_VIDEO_SYNC", "1", 0);   // note les à-coups de plus de 50 ms
+        freopen((session + "/journal.txt").c_str(), "w", stderr);
+        setvbuf(stderr, nullptr, _IOLBF, 0);
+        if (!getenv("DMC3_REPORT_DIR"))
+        {
+            unlink((root + "/dmc3_log.txt").c_str());
+            symlink((session + "/journal.txt").c_str(), (root + "/dmc3_log.txt").c_str());
+        }
+        std::string problem;
+        for (const char* file : { "/DMC3.xex", "/Media/DMC3-0.zip", "/Media/DMC3-1.zip", "/Media/DMC3-2.zip" })
+            if (access((root + file).c_str(), R_OK) != 0)
+                problem += std::string("\n") + root + file;
+        if (!problem.empty())
+            problem = "Fichiers manquants :" + problem;
+        else if (!xex::IsExpectedImage(image) && xex::Convert(root + "/DMC3.xex", image) != xex::Result::Ok)
+            problem = "DMC3.xex n'est pas celui de la HD Collection Xbox 360 attendue.";
+        if (!problem.empty())
+        {
+            fprintf(stderr, "[boot] %s\n", problem.c_str());
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DMC3", problem.c_str(), nullptr);
+            return false;
+        }
 #else
         (void)imagePath;
 #endif
@@ -212,6 +288,10 @@ uint32_t kernel::GuestFunctionAt(uintptr_t hostAddress)
 
 int main(int argc, char** argv)
 {
+#ifdef __APPLE__
+    if (argc > 1 && strcmp(argv[1], "--surveiller") == 0)
+        return watcher::Main(argc, argv);
+#endif
     const char* imagePath = argc > 1 ? argv[1] : "x360/DMC3.pe";
     if (!SetupPaths(imagePath))
         return 0;
@@ -221,7 +301,7 @@ int main(int argc, char** argv)
     struct sigaction action{};
     action.sa_sigaction = OnSignal;
     action.sa_flags = SA_SIGINFO;
-    for (int signal : { SIGSEGV, SIGBUS, SIGILL, SIGFPE })
+    for (int signal : { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGTRAP })
         sigaction(signal, &action, nullptr);
 #endif
 

@@ -99,5 +99,7 @@ KERNEL_IMPL(XamInputGetCapabilitiesEx)
 // uint32 XamInputSetState(uint32 UserIndex, uint32 Flags, XINPUT_VIBRATION*): vibração ainda ignorada
 KERNEL_IMPL(XamInputSetState)
 {
+    if ((ctx.r3.u32 == 0 || ctx.r3.u32 == 0xFF) && ctx.r5.u32)
+        input::Rumble(__builtin_bswap16(*kernel::Guest<uint16_t>(ctx.r5.u32)), __builtin_bswap16(*kernel::Guest<uint16_t>(ctx.r5.u32 + 2)));
     ctx.r3.u64 = ctx.r3.u32 == 0 || ctx.r3.u32 == 0xFF ? ERROR_SUCCESS : ERROR_DEVICE_NOT_CONNECTED;
 }
