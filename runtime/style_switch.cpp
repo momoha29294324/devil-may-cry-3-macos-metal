@@ -345,3 +345,18 @@ GUEST_OVERRIDE(823417E0)
     last = frame;
     GUEST_ORIGINAL(823417E0)(ctx, base);
 }
+
+// CStageSetCombo::vf29 (statue à flammes qui ne se casse qu'avec une note de style) : DMC3_STATUE_RANK=1..7 plafonne la note
+// demandée (1 = D, 2 = C, 3 = B, 4 = A, 5 = S, 6 = SS, 7 = SSS). Le jeu allume ensuite autant de flammes que la note.
+// r3 = objet + 80 ; objet + 1731 : note demandée, + 1732 : arme.
+GUEST_DECLARE_ORIGINAL(82352840);
+GUEST_OVERRIDE(82352840)
+{
+    static const int cap = [] { const char* e = getenv("DMC3_STATUE_RANK"); return e ? atoi(e) : 0; }();
+    uint8_t* rank = kernel::Guest<uint8_t>(ctx.r3.u32 - 80 + 1731);
+    const int asked = *rank;
+    if (cap > 0 && asked > cap)
+        *rank = uint8_t(cap);
+    fprintf(stderr, "[statue] arme %u, note demandée %d -> %d\n", rank[1], asked, *rank);
+    GUEST_ORIGINAL(82352840)(ctx, base);
+}

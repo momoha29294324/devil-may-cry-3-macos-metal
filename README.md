@@ -73,6 +73,7 @@ DMC3_FRAMEGEN=1
 | `DMC3_OUTPUT_SCALE` | Force the output resolution (3 = 4K) | window size |
 | `DMC3_REMASTER` | 0 = original look, 1 = lighting, 2 = HD textures and relief, 3 = ray tracing | 3 |
 | `DMC3_BUTTONS` | `ps5` or `xbox` prompts | `ps5` |
+| `DMC3_STATUE_RANK` | highest style rank the flaming statues may ask for: `1` = D, `3` = B, `7` = SSS | original game |
 | `DMC3_RENDERER` | `opengl` for the fallback renderer | Metal |
 
 | Shortcut | Effect |
