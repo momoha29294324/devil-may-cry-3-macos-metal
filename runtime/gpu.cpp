@@ -119,7 +119,9 @@ namespace
     constexpr uint32_t RegDepthControl = 0x2934;    // RB_DEPTHCONTROL
     constexpr uint32_t RegColorControl = 0x293C;    // RB_COLORCONTROL
     constexpr uint32_t RegModeControl = 0x2948;     // PA_SU_SC_MODE_CNTL
+    constexpr uint32_t RegClipControl = 0x2944;     // PA_CL_CLIP_CNTL : bit i = plan de coupe i
     constexpr uint32_t RegVteControl = 0x294C;      // PA_CL_VTE_CNTL
+    constexpr uint32_t RegClipPlane = 0x2820;       // PA_CL_UCP_0_X..W (D3DDevice_SetClipPlane, sub_82474A90)
     constexpr uint32_t RegColorMask = 0x28DC;       // RB_COLOR_MASK
     constexpr uint32_t RegBlendColor = 0x28E0;      // RB_BLEND_RED, GREEN, BLUE, ALPHA (floats)
     constexpr uint32_t RegStencilRefMaskBack = 0x28FC;   // RB_STENCILREFMASK_BF
@@ -630,6 +632,12 @@ namespace
         s.colorMask = kernel::Load32(device + RegColorMask) & 0xF;
         for (int i = 0; i < 4; i++)
             s.blend.constant[i] = LoadF32(device + RegBlendColor + 4 * i);
+
+        // Le jeu n'emploie que le plan 0 (sub_8244AD50) : il efface ce qui est à moins de 100 unités environ de la caméra, par
+        // exemple la porte de la Cursed Skull Chamber, placée entre la caméra et Dante.
+        if (kernel::Load32(device + RegClipControl) & 1)
+            for (int i = 0; i < 4; i++)
+                s.clipPlane[i] = LoadF32(device + RegClipPlane + 4 * i);
 
         uint32_t vte = kernel::Load32(device + RegVteControl);
         if (vte & 1)

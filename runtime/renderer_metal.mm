@@ -69,7 +69,7 @@ constant bool MOTION [[function_constant(1)]];
 constant bool MATERIAL [[function_constant(2)]];   // remaster : normale et rugosité dans une cible de plus
 constant bool ALPHA_SCALE [[function_constant(4)]];
 constant bool RELIEF [[function_constant(3)]];     // cette texture a un relief
-struct Uniforms { uint B[8]; float2 jitter; float wide; float alphaRef; float lod; float alphaScale; float pad[2]; };
+struct Uniforms { uint B[8]; float2 jitter; float wide; float alphaRef; float lod; float alphaScale; float pad[2]; float4 clip; };
 struct TexSizes { float2 size[16]; };
 typedef float2 vec2;
 typedef float4 vec4;
@@ -88,6 +88,14 @@ enum { SLOT_T0, SLOT_T1, SLOT_T2, SLOT_T3, SLOT_T4, SLOT_T5, SLOT_T6, SLOT_T7, S
 struct VOut
 {
     float4 position [[position, invariant]];
+    float4 v0, v1, v2, v3, v4, v5, v6, v7;
+    float3 now [[function_constant(MOTION)]];
+    float3 old [[function_constant(MOTION)]];
+};
+struct VClip   // VOut, plus le plan de coupe du jeu
+{
+    float4 position [[position, invariant]];
+    float clip [[clip_distance]];
     float4 v0, v1, v2, v3, v4, v5, v6, v7;
     float3 now [[function_constant(MOTION)]];
     float3 old [[function_constant(MOTION)]];
@@ -176,7 +184,7 @@ vertex TOut touch_vs(uint id [[vertex_id]], device const packed_float2* v [[buff
 fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
 )";
 
-        struct Uniforms { uint32_t bools[8]; float jitter[2]; float wide; float alphaRef; float lod; float alphaScale; float pad[2]; };
+        struct Uniforms { uint32_t bools[8]; float jitter[2]; float wide; float alphaRef; float lod; float alphaScale; float pad[2]; float clip[4]; };
         struct Quad { float rect[4], uv[4], tint[4]; int mode; int pad[3]; };
 
         id<MTLDevice> device;
@@ -2642,6 +2650,7 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
 
         memcpy(op.uniforms.bools, call.bools, sizeof(op.uniforms.bools));
         op.uniforms.alphaRef = state.blend.alphaRef;
+        memcpy(op.uniforms.clip, state.clipPlane, sizeof(op.uniforms.clip));
         op.uniforms.wide = 1;
         if (ActiveMode < 0)
             ActiveMode = touch::DisplayMode();

@@ -520,7 +520,7 @@ namespace xenos
                         h += "layout(location = " + std::to_string(i) + ") in vec4 a" + std::to_string(i) + ";\n";
                     for (uint32_t i = 0; i < Interpolators; i++)
                         h += "out vec4 v" + std::to_string(i) + ";\n";
-                    h += "uniform float wideScale;\n";
+                    h += "uniform float wideScale;\n#ifndef GL_ES\nuniform vec4 clipPlane;\n#endif\n";
                 }
                 else
                 {
@@ -556,7 +556,9 @@ namespace xenos
                     // linha 0 em cima (como as texturas do console)
                     // widescreen (renderer_gl): wideScale < 1 aperta x nas projeções em perspectiva (w != 1), o que abre o
                     // campo de visão para os lados; o 2D (w = 1: HUD, passes de tela cheia) fica como está
-                    tail = "    if (abs(opos.w - 1.0) > 1e-5) opos.x *= wideScale;\n"
+                    // plan de coupe du jeu (absent de l'OpenGL ES 3.0)
+                    tail = "#ifndef GL_ES\n    gl_ClipDistance[0] = dot(opos, clipPlane);\n#endif\n"
+                           "    if (abs(opos.w - 1.0) > 1e-5) opos.x *= wideScale;\n"
                            "    gl_Position = vec4(opos.x, -opos.y, 2.0 * opos.z - opos.w, opos.w);\n";
                     // diagnóstico: DMC3_UNLIT troca a cor iluminada (v1) por cinza neutro, para ver só as texturas
                     static const bool unlit = getenv("DMC3_UNLIT") != nullptr;
@@ -608,7 +610,7 @@ namespace xenos
                     for (uint32_t i = 0; i < Interpolators; i++)
                         h += "    v" + std::to_string(i) + " = float4(0.0);\n";
                     h += body + "}\n";
-                    h += "vertex VOut vs_main(uint vid [[vertex_id]], constant float4* VC [[buffer(0)]], constant Uniforms& u [[buffer(1)]],\n"
+                    h += "vertex VClip vs_main(uint vid [[vertex_id]], constant float4* VC [[buffer(0)]], constant Uniforms& u [[buffer(1)]],\n"
                          "    constant float4* VP [[buffer(2), function_constant(MOTION)]]";
                     for (size_t i = 0; i < count; i++)
                         h += ",\n    device const float4* A" + std::to_string(i) + " [[buffer(" + std::to_string(3 + i) + ")]]";
@@ -625,7 +627,8 @@ namespace xenos
                             s += ", " + prefix + std::to_string(i);
                         return s + ", " + position + ");\n";
                     };
-                    h += ")\n{\n    VOut o;\n    float4 pos;\n    " + call("VC", "A", "o.v", "pos");
+                    h += ")\n{\n    VClip o;\n    float4 pos;\n    " + call("VC", "A", "o.v", "pos");
+                    h += "    o.clip = dot(pos, u.clip);\n";
                     h += "    bool persp = abs(pos.w - 1.0) > 1e-5;\n    if (persp) pos.x *= u.wide;\n"
                          "    o.position = float4(persp ? pos.xy + u.jitter * pos.w : pos.xy, pos.zw);\n"
                          "    if (MOTION)\n    {\n        float4 d0, d1, d2, d3, d4, d5, d6, d7, old;\n        " +

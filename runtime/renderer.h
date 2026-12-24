@@ -60,6 +60,7 @@ namespace renderer
         uint32_t colorMask = 0xF; // RGBA
         bool viewport = false;    // senão, o render target inteiro
         float viewportX = 0, viewportY = 0, viewportW = 0, viewportH = 0, depthMin = 0, depthMax = 1;
+        float clipPlane[4] = {};  // plan de coupe du jeu : garde dot(position, plan) >= 0 ; nul = pas de coupe
     };
 
     // render target atual: superfícies do jogo (endereço do objeto) e o tamanho

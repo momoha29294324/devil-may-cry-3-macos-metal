@@ -142,7 +142,7 @@ namespace renderer::gl
         {
             GLuint id = 0;
             bool ok = false;
-            GLint vc = -1, pc = -1, b = -1, alphaFunc = -1, alphaRef = -1, wideScale = -1, texScale = -1;
+            GLint vc = -1, pc = -1, b = -1, alphaFunc = -1, alphaRef = -1, wideScale = -1, texScale = -1, clipPlane = -1;
             // só as constantes usadas são enviadas, e só quando mudaram desde o último desenho com este programa
             std::vector<ConstantRange> vsRanges, psRanges;
             std::vector<float> vsSent, psSent;
@@ -217,6 +217,7 @@ namespace renderer::gl
             p.alphaFunc = glGetUniformLocation(p.id, "alphaFunc");
             p.alphaRef = glGetUniformLocation(p.id, "alphaRef");
             p.wideScale = glGetUniformLocation(p.id, "wideScale");
+            p.clipPlane = glGetUniformLocation(p.id, "clipPlane");
             p.texScale = glGetUniformLocation(p.id, "TS");
             p.vsRanges = Ranges(p.id, *call.vs, "VC");
             p.psRanges = Ranges(p.id, *call.ps, "PC");
@@ -860,6 +861,11 @@ namespace renderer::gl
             std::abs(float(call.target.width) * 9 - float(call.target.height) * 16) < float(call.target.height) * 0.2f)
             wide = 16.0f * WindowHeight / (9.0f * WindowWidth);
         glUniform1f(program.wideScale, wide);
+#ifndef __ANDROID__
+        const float* clip = call.state.clipPlane;
+        glUniform4fv(program.clipPlane, 1, clip);
+        (clip[0] || clip[1] || clip[2] || clip[3] ? glEnable : glDisable)(GL_CLIP_DISTANCE0);
+#endif
 
         if (dumpTexturesRequested)
             textureDumpFrame = currentFrame + 1;
