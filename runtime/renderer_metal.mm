@@ -413,6 +413,7 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
             bool lit = false;                         // la lumière de cette image est déjà posée
             uint64_t lastLit = 0;
             bool light = false;                       // allégé tant que la puce faiblit (voir Report)
+            bool noRays = false;                      // scène trop lourde pour les rayons : niveau 2 en attendant
             uint32_t color = 0, depth = 0;            // surfaces de la scène
             float world[4][4] = {};                   // écran -> monde de cette image
             id<MTLTexture> material;                  // niveau 2 : normale et rugosité de chaque pixel
@@ -1477,7 +1478,7 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
             {
                 key.material = op.state.depthWrite && key.ps && rm.camera.valid ? 2 : 1;
                 key.relief = key.material == 2 && hd && hd->relief;
-                if (rm.level >= 3 && key.material == 2 && op.triangles && op.vertexBuffers.size() / 2 <= 13)
+                if (rm.level >= 3 && !rm.noRays && key.material == 2 && op.triangles && op.vertexBuffers.size() / 2 <= 13)
                     rayDraws.push_back({ key.vs, op.vsConstants, { op.vertexBuffers.begin(), op.vertexBuffers.begin() + op.vertexBuffers.size() / 2 },
                         op.uniforms, op.vertices, op.triangles, hd ? hd->color : op.images[0] ? op.images[0] : whiteTexture, op.rayKey, op.constantBytes });
             }
@@ -2478,10 +2479,17 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
             static int overloaded = 0, relaxed = 0, patience = 10;   // patience : secondes de marge avant de remonter, triplée à chaque rechute
             static float asked = 0;   // définition demandée, à retrouver
             const double total = timing.frames ? (timing.gpu[0] + timing.gpu[1] + timing.gpu[2] + timing.gpu[3] + timing.gpu[4]) / timing.frames : 0;
-            const bool counts = generating && !FastForward() && timing.frames >= 50 && !getenv("DMC3_BENCH");
+            // moins de 50 images : soit la seconde est presque vide, soit le GPU n'arrive plus à suivre, et c'est là qu'il faut agir
+            const bool counts = generating && !FastForward() && (timing.frames >= 50 || total * timing.frames > 800) && !getenv("DMC3_BENCH");
             overloaded = counts && total > 15.3 ? overloaded + 1 : 0;   // mesuré : le 120 décroche à partir de là
             relaxed = counts && total < (rm.light ? 13.9 : 13.4) ? relaxed + 1 : 0;
-            if (rm.level >= 3 && !rm.light && counts && total > 15.0)
+            if (rm.level >= 3 && !rm.noRays && counts && total > 22 && timing.gpu[LightStage] / timing.frames > 10)
+            {
+                rm.noRays = true;
+                patience = std::min(patience * 3, 300);
+                fprintf(stderr, "[remaster] scène trop lourde (%.1f ms) : sans ray tracing\n", total);
+            }
+            else if (rm.level >= 3 && !rm.light && counts && total > 15.0)
             {
                 rm.light = true;
                 fprintf(stderr, "[remaster] GPU chargé (%.1f ms) : un rayon par pixel\n", total);
@@ -2499,6 +2507,12 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
                 relaxed = 0;
                 sceneScale = std::min(asked, sceneScale + 0.125f);
                 fprintf(stderr, "[metalfx] de la marge (%.1f ms) : scène remontée à %.0fp\n", total, sceneScale * 720);
+            }
+            else if (relaxed >= patience && rm.noRays)
+            {
+                relaxed = 0;
+                rm.noRays = false;
+                fprintf(stderr, "[remaster] de la marge (%.1f ms) : ray tracing remis\n", total);
             }
             else if (relaxed >= patience && rm.light)
             {
