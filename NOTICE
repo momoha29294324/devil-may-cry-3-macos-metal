@@ -1,0 +1,30 @@
+dmc3-android
+Copyright 2026 nicolasspaiva
+https://github.com/nicolasspaiva/dmc3-android
+
+Licensed under the Apache License, Version 2.0 (see the LICENSE file).
+
+The license covers the original code and documentation of this project. It does not cover:
+
+- Devil May Cry 3, its files, its executable, the code generated from that executable, or the
+  Devil May Cry name, logo and artwork, including the launcher icon in
+  android/app/src/main/res/mipmap-*. They belong to Capcom.
+- Third-party components, which keep their own licenses:
+  - SDL3, including android/app/src/main/java/org/libsdl/app (zlib license)
+  - FFmpeg (LGPL)
+  - XenonRecomp (MIT), with simde (MIT) and tiny-AES-c (public domain)
+
+----------------------------------------------------------------------
+
+devil-may-cry-3-macos-metal
+Copyright 2026 momoha29294324
+https://github.com/momoha29294324/devil-may-cry-3-macos-metal
+
+This repository is a modified version of dmc3-android, described above. The first commit is the
+original code, unmodified; every later commit is a change made for the native macOS version (Metal
+renderer, MetalFX, remaster mode, PS5 prompts and the build in mac/). These changes are also
+licensed under the Apache License, Version 2.0.
+
+The launcher icon, the SDL3 Java files and FFmpeg listed above are not included in this repository.
+mac/setup.sh downloads XenonRecomp, and mac/patches/xenonrecomp-dmc3.patch modifies it: that patch
+follows XenonRecomp's MIT license.

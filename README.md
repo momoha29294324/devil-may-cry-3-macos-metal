@@ -133,8 +133,9 @@ Nicolas's research notes on the game are in
 
 ## License
 
-No license yet: the original project has none, so its code cannot be relicensed here without its author's agreement. If that changes,
-a `LICENSE` file will be added.
+[Apache License 2.0](LICENSE), like the original project: you can use, modify and share this code, as long as you keep the author
+notices. [NOTICE](NOTICE) says who wrote what, and what the license does not cover: the game, its files, the code generated from its
+executable, Capcom's artwork and trademarks, and third-party components.
 
 ## Legal notice
 
