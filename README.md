@@ -74,6 +74,7 @@ DMC3_FRAMEGEN=1
 | `DMC3_REMASTER` | 0 = original look, 1 = lighting, 2 = HD textures and relief, 3 = ray tracing | 3 |
 | `DMC3_BUTTONS` | `ps5` or `xbox` prompts | `ps5` |
 | `DMC3_STATUE_RANK` | highest style rank the flaming statues may ask for: `1` = D, `3` = B, `7` = SSS | original game |
+| `DMC3_RESUME` | 1 = autosave, and load back to the same place in the mission | 0 |
 | `DMC3_RENDERER` | `opengl` for the fallback renderer | Metal |
 
 | Shortcut | Effect |
@@ -90,6 +91,11 @@ A controller is recommended. On the keyboard: WASD to move, IJKL for the camera,
 
 Saves are ordinary files in `~/Library/Application Support/DMC3/saves/`.
 
+The original game only remembers the mission. With `DMC3_RESUME=1`, "Save Data" in the pause menu also keeps your place, and the game saves
+by itself in each new room, then about every 30 seconds outside fights. The game's own spinning sword icon shows when it does. To resume:
+Load Game, your file, then the mission. Save once by hand first, and note that quitting during a boss fight has not been tested. These files are
+in `~/Library/Application Support/DMC3/reprise/`.
+
 ## HD textures
 
 No textures are provided, because they are made from the game's own images. Without them, level 2 keeps the original textures and the
@@ -99,7 +105,7 @@ image model, so read `generer.py` before running anything.
 ## Known issues
 
 - Mission 1 has been played from start to finish by an automated test. **The later missions have not been checked systematically.**
-- Some cutscenes drop to 15-20 fps with the remaster on (Cmd+6 turns it off), and voices can be out of sync in cutscenes.
+- Some cutscenes drop to 15-20 fps with the remaster on (Cmd+6 turns it off).
 - Some sword trails are too opaque.
 - Small stutters the very first time an effect appears, while its shader compiles.
 - The date shown on the load screen is wrong.

@@ -26,6 +26,8 @@
 #include <cstring>
 #include <vector>
 
+namespace resume { void Tick(const PPCContext& ctx, uint32_t player); void MissionDone(); }   // resume.cpp
+
 namespace
 {
     // estilos internos (ordem do jogo)
@@ -230,7 +232,10 @@ GUEST_OVERRIDE(823436F8)
     static uint64_t last = 0;
     const uint64_t frame = gpu::Stats().frame;
     if (frame > last + 2)
+    {
         input::Mark("resultat");
+        resume::MissionDone();
+    }
     last = frame;
     GUEST_ORIGINAL(823436F8)(ctx, base);
 }
@@ -240,6 +245,7 @@ GUEST_DECLARE_ORIGINAL(822F7A18);
 GUEST_OVERRIDE(822F7A18)
 {
     uint32_t self = ctx.r3.u32;
+    resume::Tick(ctx, self);
     if (!InMission())
         input::Mark("missao");   // evento para os scripts de teste: o Dante começou a agir
     dante = self;
@@ -357,6 +363,12 @@ GUEST_OVERRIDE(82352840)
     const int asked = *rank;
     if (cap > 0 && asked > cap)
         *rank = uint8_t(cap);
-    fprintf(stderr, "[statue] arme %u, note demandée %d -> %d\n", rank[1], asked, *rank);
+    float at[3];
+    for (int i = 0; i < 3; i++)
+    {
+        const uint32_t bits = kernel::Load32(ctx.r3.u32 - 80 + 112 + 4 * i);
+        memcpy(&at[i], &bits, 4);
+    }
+    fprintf(stderr, "[statue] arme %u, note demandée %d -> %d, en %.0f %.0f %.0f\n", rank[1], asked, *rank, at[0], at[1], at[2]);
     GUEST_ORIGINAL(82352840)(ctx, base);
 }
