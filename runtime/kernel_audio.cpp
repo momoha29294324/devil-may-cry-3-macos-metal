@@ -10,6 +10,9 @@
 #include <jni.h>
 #endif
 
+#ifdef __APPLE__
+#include <pthread/qos.h>
+#endif
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -142,7 +145,7 @@ namespace
 
     SDL_AudioStream* stream = nullptr;
     uint32_t callback = 0, callbackArg = 0;
-    std::atomic<bool> running{ false };
+    std::atomic<bool> running{ false }, paused{ false };
 
     bool OpenDevice()
     {
@@ -186,31 +189,44 @@ namespace
         return true;
     }
 
-    // laço do driver: pede um quadro ao jogo no ritmo do relógio, um a cada 256 amostras (5,33 ms), como o hardware
-    // do 360 faz, e só quando a fila do SDL está abaixo do alvo. Em rajada (o Android pede o som em blocos grandes) o
-    // callback do FMOD só acorda a thread de mixagem, que não tem tempo de preparar os quadros seguintes: o jogo
-    // entregava quadros fora de ordem e o som estalava
+    // Boucle du pilote : demande un bloc au jeu toutes les 256 images de son (5,33 ms), comme la 360, jamais en rafale.
+    // Le mixeur de FMOD tourne sur un anneau de 4 blocs et ne lit que la position dans l'anneau : 4 demandes entre deux de
+    // ses tours ressemblent à aucune. Il en perdait 17 %, le jeu rejouait les blocs précédents, et la bande-son des
+    // cinématiques (voix et bruitages compris) prenait du retard en continu.
+    // La carte son vide la file par paquets de 1024 images et son horloge n'est pas celle du système : l'intervalle suit la
+    // moyenne de la file (1,5 % d'écart au plus) au lieu d'attendre qu'elle baisse.
     void DriverLoop(PPCContext& ctx)
     {
-        constexpr uint64_t Period = uint64_t(FrameSamples) * 1000000000ull / SampleRate;
-        uint64_t next = platform::NowNs();
+#ifdef __APPLE__
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#endif
+        constexpr double Period = double(FrameSamples) * 1e9 / SampleRate;
+        constexpr double Gap = 2.5e6;   // après un retard : jamais deux demandes à moins de 2,5 ms
+        double next = double(platform::NowNs()), average = QueueTarget;
         while (running)
         {
-            uint64_t now = platform::NowNs();
-            int queued = stream ? SDL_GetAudioStreamQueued(stream) : QueueTarget;
-            if (stream && now >= next && queued < QueueTarget)
+            const double now = double(platform::NowNs());
+            if (now < next)
             {
-                kernel::CallGuest(ctx, callback, { callbackArg });
-                // o relógio da placa de som não bate exatamente com o do sistema: se a fila está abaixo da metade, gera
-                // 2% mais rápido até recuperar (sem rajadas, que estalam o som), senão a fila esvaziava aos poucos
-                uint64_t period = queued < QueueTarget / 2 ? Period * 98 / 100 : Period;
-                // depois de uma pausa longa não tenta recuperar tudo de uma vez: no máximo 2 quadros de atraso
-                next = std::max(next + period, now - 2 * period);
+                SDL_DelayNS(uint64_t(std::min(next - now, 1e6)));
+                continue;
             }
-            else
+            const int queued = stream ? SDL_GetAudioStreamQueued(stream) : QueueTarget;
+            // en pause (fenêtre cachée), ou sortie arrêtée qui ne vide plus rien : le jeu ne mixe plus
+            if (!stream || paused || queued >= QueueTarget * 3)
             {
-                SDL_DelayNS(500000);
+                SDL_DelayNS(1000000);
+                next = double(platform::NowNs());
+                continue;
             }
+            kernel::CallGuest(ctx, callback, { callbackArg });
+            average += (queued - average) * 0.02;
+            const double error = std::clamp((average - QueueTarget) / QueueTarget, -1.0, 1.0);
+            next += Period * (1 + 0.015 * error);
+            const double after = double(platform::NowNs());
+            if (after - next > 100e6)
+                next = after;   // longue interruption : on ne rattrape pas
+            next = std::max(next, now + Gap);
         }
     }
 }
@@ -309,9 +325,10 @@ KERNEL_IMPL(XAudioGetVoiceCategoryVolume)
     ctx.r3.u64 = 0;
 }
 
-// jeu en pause (fenêtre cachée) : la file reste pleine, donc DriverLoop attend et le jeu ne mixe plus rien
+// jeu en pause (fenêtre cachée) : la sortie s'arrête et DriverLoop ne demande plus rien
 void kernel::PauseAudio(bool on)
 {
+    paused = on;
     if (stream)
         on ? SDL_PauseAudioStreamDevice(stream) : SDL_ResumeAudioStreamDevice(stream);
 }
