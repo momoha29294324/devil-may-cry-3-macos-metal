@@ -411,6 +411,7 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
             int level = 0, chosen = RemasterLevels;   // chosen : niveau remis par la touche avant/après
             remaster::Camera camera, previous;
             bool lit = false;                         // la lumière de cette image est déjà posée
+            bool graded = false;                      // son étalonnage aussi
             uint64_t lastLit = 0;
             bool light = false;                       // allégé tant que la puce faiblit (voir Report)
             bool noRays = false;                      // scène trop lourde pour les rayons : niveau 2 en attendant
@@ -1443,6 +1444,7 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
 
         uint32_t relit = 0;   // copie que LightBeforeRead vient de refaire
         void LightBeforeRead(const Op& op);
+        void GradeBeforeFeedback(const Op& op);
         void CopySurface(const Target& t, uint32_t address, uint32_t width, uint32_t height, bool depth);
 
         // une copie va être lue : la faire si elle avait été sautée
@@ -1466,6 +1468,8 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
             relit = 0;
             if (rm.level && rm.camera.valid && !rm.lit && !fx.afterScene && !IsMain(op.target))
                 LightBeforeRead(op);
+            if (rm.level && rm.camera.valid && !rm.graded && !fx.afterScene && IsMain(op.target))
+                GradeBeforeFeedback(op);
             for (uint32_t i = 0; i < 16; i++)
                 if ((op.textureMask >> i & 1) && !op.images[i] && op.textures[i].address != relit)
                     MarkRead(op.textures[i].address);
@@ -1736,7 +1740,7 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
             fx.jitterX = fx.jitterY = 0;
             rm.previous = rm.camera;
             rm.camera.valid = false;
-            rm.lit = false;
+            rm.lit = rm.graded = false;
             rayDraws.clear();
             if (upscaling)
             {
@@ -1914,6 +1918,43 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
             }
         }
 
+        void GradeScene(const Target& t)
+        {
+            BeginEncoder(t);
+            rm.graded = true;
+            EndEncoder();
+            Flush(SceneStage);
+            remaster::Grade(Commands(), ColorSurface(t).texture, renderFrame);
+            Flush(LightStage);
+        }
+
+        // Flou de mouvement du jeu : il mélange son image précédente, déjà passée par le remaster, à la scène (74 % dans l'intestin
+        // du Léviathan). La nouvelle image doit être finie avant : étalonner le mélange recolorait l'ancienne à chaque image, et
+        // tout finissait en rouge, bleu et rose purs.
+        void GradeBeforeFeedback(const Op& op)
+        {
+            if (op.vertices > 4 || op.state.depthWrite)
+                return;   // seulement une passe plein écran
+            for (uint32_t i = 0; i < 16; i++)
+            {
+                if (!(op.textureMask >> i & 1) || op.images[i])
+                    continue;
+                const auto it = resolved.find(op.textures[i].address);
+                if (it == resolved.end())
+                    continue;
+                const Resolved& r = it->second;
+                if (r.depth || r.source != rm.color || r.frame == renderFrame || r.width != 1280 || r.height != 720)
+                    continue;
+                Target t;
+                t.color = rm.color;
+                t.depth = rm.depth;
+                if (!rm.lit)
+                    LightScene(t.color, t.depth);
+                GradeScene(t);
+                return;
+            }
+        }
+
         // la scène est finie : agrandissement, puis image intermédiaire
         void FinishScene(const Target& t)
         {
@@ -1928,9 +1969,8 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
             {
                 if (!rm.lit)
                     LightScene(t.color, t.depth);
-                Flush(SceneStage);
-                remaster::Grade(Commands(), scene.texture, renderFrame);
-                Flush(LightStage);
+                if (!rm.graded)
+                    GradeScene(t);
             }
             Flush(SceneStage);
             // coupure de plan : presque aucun objet retrouvé, ou images manquantes
@@ -2353,7 +2393,7 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
                 {
                     renderFrame++;
                     fx.lastScene = renderFrame - 1;
-                    fx.afterScene = fx.recording = rm.lit = false;
+                    fx.afterScene = fx.recording = rm.lit = rm.graded = false;
                     fx.reset = i == 0;
                     rayDraws.clear();
                     fx.jitterX = Halton(i % 32 + 1, 2) - 0.5f;
