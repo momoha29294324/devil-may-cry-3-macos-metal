@@ -480,6 +480,9 @@ kernel void compose(uint2 id [[thread_position_in_grid]], constant Frame& f [[bu
         float light = Luma(c);
         float3 V = normalize(f.k0.xyz - World(f, uv, w));
         float gloss = smoothstep(0.002, 0.03, light) * 0.75 + 0.25, shine = 0.0;
+        // personnage : sa normale, tirée de la profondeur, est plate par triangle. Reflets, brillance et forte lumière rebondie y
+        // dessinaient chaque triangle : ni reflet ni brillance du triangle lui-même, et la lumière rebondie du niveau 1
+        bool body = f.material && (uint(materials.read(id).w * 255.0 + 0.5) & 1);
         if (f.material)
         {
             // relief : la lumière d'origine est cuite dans l'image ; la pente du détail la module selon la direction d'où elle vient
@@ -491,7 +494,11 @@ kernel void compose(uint2 id [[thread_position_in_grid]], constant Frame& f [[bu
             c *= clamp(1.0 + Relief * dot(slope, grazing), 0.45, 1.7);
             float polish = 1.0 - m.w;
             gloss = saturate(polish * 1.8);
-            shine = pow(saturate(dot(d, normalize(L + V))), mix(8.0, 70.0, polish * polish)) * polish * polish * 3.0;
+            float3 between = normalize(L + V);
+            float tight = mix(8.0, 70.0, polish * polish);
+            shine = pow(saturate(dot(d, between)), tight);
+            if (body) shine = max(shine - pow(saturate(dot(n, between)), tight), 0.0);   // seulement ce que le relief ajoute au triangle
+            shine *= polish * polish * 3.0;
             // le reflet ondule avec le bois
             float2 bend = float2(dot(slope, normalize(f.kx.xyz)), -dot(slope, normalize(f.ky.xyz)));
             float4 bent = mirror.sample(Linear, uv + bend * 0.035);
@@ -503,7 +510,7 @@ kernel void compose(uint2 id [[thread_position_in_grid]], constant Frame& f [[bu
         // la matière n'est pas connue : la teinte du pixel en tient lieu
         float3 matter = c / (light + 0.06) * 0.45;
         float room = 1.0 - smoothstep(0.15, 0.7, light);   // ce qui est déjà clair reçoit moins : les blancs gardent leurs détails
-        c = c * shade + ao.rgb * min(matter, 1.2) * (f.material == 2 ? 2.6 : 1.5) * mix(0.35, 1.0, ao.a) * mix(0.25, 1.0, room);
+        c = c * shade + ao.rgb * min(matter, 1.2) * (f.material == 2 && !body ? 2.6 : 1.5) * mix(0.35, 1.0, ao.a) * mix(0.25, 1.0, room);
         // contour froid : le bord d'un personnage ou d'un objet, quand le fond est loin derrière
         {
             float2 across = float2(f.texel.x / f.texel.y, 1.0) / (w * length(f.ky.xyz));   // une unité du monde, en écran
@@ -516,7 +523,7 @@ kernel void compose(uint2 id [[thread_position_in_grid]], constant Frame& f [[bu
         c += shine * (ao.rgb * 2.5 + light * 0.6) * ao.a;
         float level = smoothstep(0.85, 0.97, n.y);
         float fresnel = 0.05 + 0.95 * pow(1.0 - saturate(dot(V, n)), 4.0);
-        float floorMask = (f.material == 2 ? mix(0.45, 1.0, level) : level) * mi.a;
+        float floorMask = body ? 0.0 : (f.material == 2 ? mix(0.45, 1.0, level) : level) * mi.a;
         c = mix(c, mi.rgb, saturate(fresnel * gloss * 1.35) * floorMask);
         // ce qui brille déjà baisse un peu ici : le jeu ajoute ses lueurs par-dessus, et le juke-box devenait une tache blanche
         c *= 1.0 - 0.42 * smoothstep(0.30, 0.95, max(c.r, max(c.g, c.b)));

@@ -675,7 +675,7 @@ namespace xenos
                          "    float3 relief = float3(0.5, 0.5, 0.7);\n";
                     if (out.textureMask & 1)
                         h += "    if (RELIEF) relief = TR.sample(ST0, in.v0.xy, bias(u.lod)).xyz;\n";
-                    h += "    if (MATERIAL) o.material = Material(in, K, relief);\n";
+                    h += "    if (MATERIAL) o.material = Material(in, K, relief, u.skin);\n";
                     if (out.writesDepth)
                         h += "    o.depth = odepth.x;\n";
                     h += "    return o;\n}\n";

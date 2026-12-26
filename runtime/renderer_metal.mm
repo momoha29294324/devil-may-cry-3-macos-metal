@@ -69,7 +69,7 @@ constant bool MOTION [[function_constant(1)]];
 constant bool MATERIAL [[function_constant(2)]];   // remaster : normale et rugosité dans une cible de plus
 constant bool ALPHA_SCALE [[function_constant(4)]];
 constant bool RELIEF [[function_constant(3)]];     // cette texture a un relief
-struct Uniforms { uint B[8]; float2 jitter; float wide; float alphaRef; float lod; float alphaScale; float pad[2]; float4 clip; };
+struct Uniforms { uint B[8]; float2 jitter; float wide; float alphaRef; float lod; float alphaScale; float skin; float pad; float4 clip; };
 struct TexSizes { float2 size[16]; };
 typedef float2 vec2;
 typedef float4 vec4;
@@ -115,8 +115,9 @@ inline bool AlphaPass(float a, float ref)
     }
 }
 struct RayVertex { packed_float2 uv; uint color; };
-// remaster : ce que le relief ajoute à la normale, dans le monde, et la rugosité. K : écran -> monde, voir remaster::Frame
-inline float4 Material(VOut in, constant float4* K, float3 relief)
+// remaster : ce que le relief ajoute à la normale, dans le monde, et la rugosité (son dernier bit : 1 pour un personnage, voir compose).
+// K : écran -> monde, voir remaster::Frame
+inline float4 Material(VOut in, constant float4* K, float3 relief, float skin)
 {
     float3 dx = dfdx(in.now), dy = dfdy(in.now);
     float3 px = K[0].xyz * dx.x + K[1].xyz * dx.y + K[2].xyz * dx.z, py = K[0].xyz * dy.x + K[1].xyz * dy.y + K[2].xyz * dy.z;
@@ -136,7 +137,7 @@ inline float4 Material(VOut in, constant float4* K, float3 relief)
         n = normalize((t * d.x + s * d.y) * size * side + n * sqrt(max(1.0 - dot(d, d), 0.05)));
         rough = relief.z;
     }
-    return float4((n - plane) * 0.5 + 128.0 / 255.0, rough);
+    return float4((n - plane) * 0.5 + 128.0 / 255.0, (floor(saturate(rough) * 127.0) * 2.0 + skin) / 255.0);
 }
 // position précédente moins position actuelle, en fraction de l'image (y vers le bas)
 inline float2 Motion(VOut in)
@@ -184,7 +185,7 @@ vertex TOut touch_vs(uint id [[vertex_id]], device const packed_float2* v [[buff
 fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
 )";
 
-        struct Uniforms { uint32_t bools[8]; float jitter[2]; float wide; float alphaRef; float lod; float alphaScale; float pad[2]; float clip[4]; };
+        struct Uniforms { uint32_t bools[8]; float jitter[2]; float wide; float alphaRef; float lod; float alphaScale; float skin; float pad; float clip[4]; };
         struct Quad { float rect[4], uv[4], tint[4]; int mode; int pad[3]; };
 
         id<MTLDevice> device;
@@ -509,7 +510,7 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
                 pass.colorAttachments[2].texture = rm.material;
                 pass.colorAttachments[2].loadAction = color->clear ? MTLLoadActionClear : MTLLoadActionLoad;
                 pass.colorAttachments[2].storeAction = MTLStoreActionStore;
-                pass.colorAttachments[2].clearColor = MTLClearColorMake(0.5, 0.5, 0.5, 0.7);
+                pass.colorAttachments[2].clearColor = MTLClearColorMake(0.5, 0.5, 0.5, 178.0 / 255.0);
             }
             if (depth)
             {
@@ -2800,6 +2801,7 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
         }
 
         op.vertices = call.vertexCount;
+        op.uniforms.skin = call.vs->relativeConstants ? 1.0f : 0.0f;   // squelette : un personnage
         if (rm.level >= 3 && call.indices && state.depthWrite && dmc3::InScene(*call.vs) && triangles && IsMain(call.target) && !fx.afterScene)
         {
             op.triangles = Triangles(*call.indices, call.primitive);
