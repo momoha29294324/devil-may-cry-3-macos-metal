@@ -476,46 +476,131 @@ namespace resume
     // DMC3_COMMANDS=1 : ordres donnés au jeu pendant qu'il tourne, une ligne par ordre dans <sauvegardes>/../commande.txt (écrit
     // ailleurs puis renommé) ; la réponse arrive dans reponse.txt. Lu seulement quand le joueur a la main : un ordre donné pendant un
     // menu ou une cinématique attend la suite.
-    //   orbes N : ajoute N orbes rouges (N négatif : en retire) ; sauver : sauvegarde automatique dès que possible ; etat
-    void Commands()
+    //   etat, sauver
+    //   orbes N, etoile_l N, etoile_s N, etoile_dt N, eau_benite N : ajoute N (négatif : retire), dans les limites du jeu
+    //   vie N|max, vie_max N, dt N|max, dt_max N : fixe la valeur (1000 = une barre de vie ou une rune)
+    //   vie_infinie 0|1, dt_infini 0|1 : jusqu'à la fermeture du jeu
+    //   lire B D [N], ecrire B D HEXA : mots de 32 bits à la distance D de B (partie, joueur ou session)
+    struct Item { const char* name; uint32_t offset; int32_t most; };
+    constexpr Item Items[] = { { "etoile_l", 48, 30 }, { "etoile_s", 49, 30 }, { "etoile_dt", 50, 10 }, { "eau_benite", 51, 30 } };   // limites : sub_822A83F8
+    constexpr uint32_t Life = 12072, LifeMax = 12024, Devil = 11512, DevilMax = 11516;   // dans CPlayer, d'après CPlDante::vf8
+    bool endlessLife = false, endlessDevil = false;
+
+    void SetFloat(uint32_t a, float f)
+    {
+        uint32_t bits;
+        memcpy(&bits, &f, 4);
+        kernel::Store32(a, bits);
+    }
+
+    std::string Order(const char* line, uint32_t player)
+    {
+        const uint32_t record = kernel::Load32(Record), orbs = record + 28;   // orbes : recopiés dans la session (+44) par sub_822A17F0
+        char name[32] = {}, value[32] = {};
+        if (sscanf(line, "%31s %31s", name, value) < 1)
+            return "";
+        const std::string order = name;
+        const int number = atoi(value);
+        auto text = [](float f) { return std::to_string(int(f)); };
+        if (order == "etat")
+        {
+            std::string reply = "mission " + std::to_string(kernel::Load32(Session)) + ", salle " + std::to_string(CurrentRoom()) + ", orbes " +
+                std::to_string(kernel::Load32(orbs)) + ", vie " + text(LoadFloat(player + Life)) + "/" + text(LoadFloat(player + LifeMax)) + ", dt " +
+                text(LoadFloat(player + Devil)) + "/" + text(LoadFloat(player + DevilMax));
+            for (const Item& item : Items)
+                reply += std::string(", ") + item.name + " " + std::to_string(*kernel::Guest<uint8_t>(record + item.offset));
+            return reply + (endlessLife ? ", vie infinie" : "") + (endlessDevil ? ", dt infini" : "");
+        }
+        if (order == "sauver")
+        {
+            wait = 0;
+            return "sauvegarde au prochain moment calme";
+        }
+        if (order == "lire" || order == "ecrire")
+        {
+            int at = -1, count = 1;
+            unsigned bits = 0;
+            const uint32_t from = !strcmp(value, "partie") ? record : !strcmp(value, "joueur") ? player : !strcmp(value, "session") ? Session : 0;
+            const int size = from == record ? int(SizeA) : from == player ? 0xC000 : int(SessionSize);
+            const bool write = order == "ecrire";
+            const int got = write ? sscanf(line, "%*s %*s %d %x", &at, &bits) : sscanf(line, "%*s %*s %d %d", &at, &count);
+            if (!from || got < (write ? 2 : 1) || at < 0 || at % 4 || count < 1 || count > 64 || at + 4 * count > size)
+                return "refusé : " + order + " partie|joueur|session distance " + (write ? "valeur" : "[nombre]");
+            if (write)
+                kernel::Store32(from + at, bits);
+            std::string reply;
+            for (int i = 0; i < count; i++)
+            {
+                char word[64];
+                snprintf(word, sizeof(word), "%s+%d %08X %g", i ? "\n" : "", at + 4 * i, kernel::Load32(from + at + 4 * i), LoadFloat(from + at + 4 * i));
+                reply += word;
+            }
+            return reply;
+        }
+        if (!value[0] || (!number && strcmp(value, "0") && strcmp(value, "max")))
+            return "ordre inconnu ou sans valeur : " + order;
+        if (order == "orbes")
+        {
+            const int64_t before = kernel::Load32(orbs), after = std::clamp<int64_t>(before + number, 0, 9999999);
+            kernel::Store32(orbs, uint32_t(after));
+            wait = 0;
+            return "orbes " + std::to_string(before) + " -> " + std::to_string(after);
+        }
+        for (const Item& item : Items)
+            if (order == item.name)
+            {
+                uint8_t& have = *kernel::Guest<uint8_t>(record + item.offset);
+                const int before = have;
+                have = uint8_t(std::clamp<int64_t>(int64_t(before) + number, 0, item.most));
+                wait = 0;
+                return order + " " + std::to_string(before) + " -> " + std::to_string(have);
+            }
+        if (order == "vie_infinie" || order == "dt_infini")
+        {
+            (order[0] == 'v' ? endlessLife : endlessDevil) = number != 0;
+            return order + (number ? " oui" : " non");
+        }
+        if (order == "vie" || order == "vie_max" || order == "dt" || order == "dt_max")
+        {
+            const bool life = order[0] == 'v', limit = order.find("_max") != std::string::npos;
+            const uint32_t now = player + (life ? Life : Devil), top = player + (life ? LifeMax : DevilMax);
+            const float before = LoadFloat(limit ? top : now), highest = limit ? (life ? 20000.0f : 10000.0f) : LoadFloat(top);
+            const float after = strcmp(value, "max") ? std::clamp(float(number), life ? 1.0f : 0.0f, highest) : highest;
+            SetFloat(limit ? top : now, after);
+            if (limit)
+                SetFloat(now, std::min(LoadFloat(now), after));
+            wait = 0;
+            return order + " " + text(before) + " -> " + text(after);
+        }
+        return "ordre inconnu : " + order;
+    }
+
+    void Commands(uint32_t player)
     {
         static const bool on = [] { const char* e = getenv("DMC3_COMMANDS"); return e && atoi(e) != 0; }();
         static uint32_t frames = 0;
-        if (!on || ++frames % 15)
+        if (!on)
+            return;
+        if (endlessLife && LoadFloat(player + Life) > 0)
+            kernel::Store32(player + Life, kernel::Load32(player + LifeMax));
+        if (endlessDevil)
+            kernel::Store32(player + Devil, kernel::Load32(player + DevilMax));
+        if (++frames % 15)
             return;
         const char* env = getenv("DMC3_SAVE_DIR");
         const fs::path dir = fs::path(env ? env : "saves").parent_path();
-        const std::string order = (dir / "commande.txt").string(), answer = (dir / "reponse.txt").string();
-        FILE* f = fopen(order.c_str(), "r");
+        const std::string orders = (dir / "commande.txt").string(), answer = (dir / "reponse.txt").string();
+        FILE* f = fopen(orders.c_str(), "r");
         if (!f)
             return;
         std::string reply;
         char line[128];
-        const uint32_t orbs = kernel::Load32(Record) + 28;   // recopié dans la session (+44) par sub_822A17F0
         while (fgets(line, sizeof(line), f))
-        {
-            int add = 0;
-            if (sscanf(line, "orbes %d", &add) == 1)
-            {
-                const int64_t before = kernel::Load32(orbs), after = std::clamp<int64_t>(before + add, 0, 9999999);
-                kernel::Store32(orbs, uint32_t(after));
-                wait = 0;
-                reply += "orbes " + std::to_string(before) + " -> " + std::to_string(after) + "\n";
-            }
-            else if (!strncmp(line, "sauver", 6))
-            {
-                wait = 0;
-                reply += "sauvegarde au prochain moment calme\n";
-            }
-            else if (!strncmp(line, "etat", 4))
-                reply += "mission " + std::to_string(kernel::Load32(Session)) + ", salle " + std::to_string(CurrentRoom()) + ", orbes " +
-                    std::to_string(kernel::Load32(orbs)) + "\n";
-            else
-                reply += "ordre inconnu\n";
-        }
+            if (const std::string one = Order(line, player); !one.empty())
+                reply += one + "\n";
         fclose(f);
         std::error_code ignored;
-        fs::remove(order, ignored);
+        fs::remove(orders, ignored);
         fprintf(stderr, "[commande] %s", reply.c_str());
         const std::string draft = answer + ".tmp";
         if (FILE* out = fopen(draft.c_str(), "w"))
@@ -531,7 +616,7 @@ namespace resume
     {
         if (PlayerInControl() != player)
             return;
-        Commands();
+        Commands(player);
         if (!Enabled() || slot < 0)
             return;
         static uint32_t lastWorld = 0, lastRoom = 0, still = 0;
