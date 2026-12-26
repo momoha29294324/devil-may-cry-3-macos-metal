@@ -22,15 +22,16 @@ namespace remaster
             simd_float4x4 clip;
             simd_float2 size, texel, jitter;
             float a, b;
-            uint32_t frame, reset, debug, material, samples, parts, pad[2];
+            uint32_t frame, reset, debug, material, samples, parts, aura, hits;
+            float power, white, pad[2];
         };
 
         id<MTLDevice> device;
-        id<MTLComputePipelineState> prepare, occlusion, reflection, accumulate, steady, gather, compose, grade;
+        id<MTLComputePipelineState> prepare, occlusion, reflection, accumulate, steady, gather, smoke, aura, impact, compose, grade;
         struct Work
         {
             uint32_t width = 0, height = 0;
-            id<MTLTexture> distance[2], normal, color, sparse[3], full[2], towards[2], light[2], mirror[2];
+            id<MTLTexture> distance[2], normal, color, sparse[3], full[2], towards[2], light[2], mirror[2], smoke[2];
         } work;
         uint64_t lastFrame = 0;
 
@@ -115,6 +116,7 @@ namespace remaster
                 work.distance[i] = Make(MTLPixelFormatR32Float, w, h);
                 work.light[i] = Make(MTLPixelFormatRGBA16Float, w, h);
                 work.mirror[i] = Make(MTLPixelFormatRGBA16Float, w, h);
+                work.smoke[i] = Make(MTLPixelFormatRGBA16Float, w, h);
             }
             work.normal = Make(MTLPixelFormatRGBA8Snorm, w, h);
             work.color = Make(MTLPixelFormatRGBA16Float, w, h, true);
@@ -162,6 +164,8 @@ namespace remaster
             const void* constants;
             size_t size;
             id<MTLComputeCommandEncoder> e = nil;
+            const void* more = nullptr;   // second bloc de données, à l'emplacement 2
+            size_t moreSize = 0;
 
             id<MTLComputeCommandEncoder> Encoder()
             {
@@ -169,6 +173,8 @@ namespace remaster
                 {
                     e = [commands computeCommandEncoder];
                     [e setBytes:constants length:size atIndex:0];
+                    if (more)
+                        [e setBytes:more length:moreSize atIndex:2];
                 }
                 return e;
             }
@@ -188,7 +194,7 @@ namespace remaster
 
         void Run(Passes& passes, id<MTLComputePipelineState> p, std::initializer_list<id<MTLTexture>> textures, uint32_t w, uint32_t h, int parameter = 0)
         {
-            Passes own{ profile ? [passes.commands.commandQueue commandBuffer] : passes.commands, passes.constants, passes.size };
+            Passes own{ profile ? [passes.commands.commandQueue commandBuffer] : passes.commands, passes.constants, passes.size, nil, passes.more, passes.moreSize };
             id<MTLComputeCommandEncoder> e = profile ? own.Encoder() : passes.Encoder();
             [e setBytes:&parameter length:4 atIndex:1];
             [e setComputePipelineState:p];
@@ -325,6 +331,9 @@ namespace remaster
         accumulate = make(@"accumulate");
         steady = make(@"steady");
         gather = make(@"gather");
+        smoke = make(@"smoke");
+        aura = make(@"aura");
+        impact = make(@"impact");
         compose = make(@"compose");
         grade = make(@"grade");
         return ok;
@@ -406,6 +415,34 @@ namespace remaster
         Run(e, accumulate, { work.full[0], work.full[1], work.light[old], work.mirror[old], work.distance[now], work.distance[old], in.motion,
             work.light[now], work.mirror[now] }, hw, hh);
         Run(e, compose, { in.color, in.depth, work.light[now], work.mirror[now], work.distance[now], work.normal, work.color, in.material ? in.material : work.normal, work.towards[now] }, w, h);
+        e.End();
+    }
+
+    void Aura(id<MTLCommandBuffer> commands, const Inputs& in)
+    {
+        const uint32_t w = uint32_t(in.color.width), h = uint32_t(in.color.height), hw = (w + 1) / 2, hh = (h + 1) / 2;
+        Frame f{};
+        if (!in.camera.valid || !in.material || !in.motion || work.width != hw || work.height != hh || !Invert(in.camera, f))
+            return;
+        static uint64_t before = 0;
+        static int side = 0;
+        f.size = simd_make_float2(w, h);
+        f.texel = 1.0f / f.size;
+        f.frame = uint32_t(in.frame);
+        f.aura = before + 1 == in.frame && !in.reset ? 2 : 1;   // 1 : la fumée commence, rien à reprendre
+        before = in.frame;
+        side = 1 - side;
+        const Impact none{};
+        const size_t count = std::min<size_t>(in.impacts.size(), 8);
+        const Impact* first = count ? in.impacts.data() : &none;
+        f.hits = uint32_t(count);
+        f.power = in.power;
+        f.white = in.white;
+        Passes e{ commands, &f, sizeof(f), nil, first, std::max<size_t>(count, 1) * sizeof(Impact) };
+        Run(e, smoke, { in.material, in.depth, work.smoke[1 - side], in.motion, work.smoke[side] }, hw, hh);
+        Run(e, aura, { in.color, in.depth, in.material, work.smoke[side] }, w, h);
+        if (count)
+            Run(e, impact, { in.color, in.depth }, w, h);
         e.End();
     }
 

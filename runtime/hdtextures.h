@@ -6,13 +6,17 @@
 #import <Metal/Metal.h>
 #include <atomic>
 #include <cstdint>
+#include <vector>
 
 namespace hdtextures
 {
     struct Entry
     {
         id<MTLTexture> color, relief;       // relief : absent si le fichier n'existe pas
+        std::vector<id<MTLTexture>> frames; // texture animée : <empreinte>_anim00.hd, 01, 02..., en boucle, à la place de la couleur
+        int aura = 0;                       // <empreinte>.aura : 1 noire et rouge (ou fichier vide), 2 éclairs violets, 3 lumière blanche (remaster : smoke)
         std::atomic<bool> ready{ false };   // les images ne se lisent qu'une fois prêtes
+        id<MTLTexture> Color() const;       // l'image du moment
     };
     void Init(id<MTLDevice> device);
     uint64_t Hash(const uint32_t* rgba, size_t count);

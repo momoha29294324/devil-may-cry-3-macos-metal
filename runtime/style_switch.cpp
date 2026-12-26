@@ -16,6 +16,7 @@
 // nunca encontra a tabela de animações vazia (no 360 isso derruba o jogo).
 #include "style_switch.h"
 #include "gpu.h"
+#include "hits.h"
 #include "input.h"
 #include "renderer.h"
 
@@ -249,6 +250,7 @@ GUEST_OVERRIDE(822F7A18)
     if (!InMission())
         input::Mark("missao");   // evento para os scripts de teste: o Dante começou a agir
     dante = self;
+    hits::SetDante(self);
     danteFrame = gpu::Stats().frame;
     // fase 1: o pedido manda carregar os pacotes do estilo novo
     int32_t want = request.exchange(-1);

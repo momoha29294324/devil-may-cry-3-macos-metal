@@ -39,6 +39,7 @@ namespace input
             uint16_t buttons;
             std::string anchor;   // evento de referência ("" = início do jogo)
             int16_t stickX = 0, stickY = 0;
+            uint8_t left = 0, right = 0;   // gatilhos: LT, RT
         };
 
         std::mutex anchorLock;
@@ -75,6 +76,8 @@ namespace input
                     if (strstr(names, "LSD")) e.stickY = -32767;
                     if (strstr(names, "LSL")) e.stickX = -32767;
                     if (strstr(names, "LSR")) e.stickX = 32767;
+                    if (strstr(names, "LT")) e.left = 255;
+                    if (strstr(names, "RT") && !strstr(names, "START")) e.right = 255;
                     static const struct { const char* name; uint16_t bit; } map[] = {
                         { "A", A }, { "B", B }, { "X", X }, { "Y", Y }, { "START", Start }, { "BACK", Back },
                         { "UP", DpadUp }, { "DOWN", DpadDown }, { "LEFT", DpadLeft }, { "RIGHT", DpadRight },
@@ -225,6 +228,8 @@ namespace input
                 if (frame >= start && frame < start + s.frames)
                 {
                     g.buttons |= s.buttons;
+                    if (s.left) g.leftTrigger = s.left;
+                    if (s.right) g.rightTrigger = s.right;
                     if (s.stickX) g.thumbLX = s.stickX;
                     if (s.stickY) g.thumbLY = s.stickY;
                 }

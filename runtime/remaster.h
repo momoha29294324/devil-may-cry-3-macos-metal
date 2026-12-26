@@ -7,6 +7,7 @@
 
 #import <Metal/Metal.h>
 #include <cstdint>
+#include <vector>
 
 namespace remaster
 {
@@ -34,6 +35,9 @@ namespace remaster
         bool Valid() const { return fixed.Valid() || moving.Valid(); }
     };
 
+    // un coup qui touche : point du monde, force (1 = ordinaire), sorte d'aura (1 à 3, voir hdtextures::Entry::aura), âge en images, tirage
+    struct Impact { float x, y, z, power, kind, age, seed, unused; };
+
     struct Inputs
     {
         Rays rays;
@@ -44,6 +48,9 @@ namespace remaster
         uint64_t frame = 0;
         bool light = false;                    // la puce faiblit : un rayon au lieu de deux
         uint32_t debug = 0;                    // vue de contrôle : 1 occultation, 2 lumière rebondie, 3 reflets, 4 normales
+        float power = 0;                       // Aura : 0 calme, 1 déchaînée
+        float white = 1;                       // Aura : force de la lumière blanche (3)
+        std::vector<Impact> impacts;           // Aura : 8 au plus
         bool reset = false;                    // coupure de plan : rien à reprendre de l'image précédente
     };
 
@@ -58,6 +65,8 @@ namespace remaster
     bool SupportsRays();
     // sur la scène opaque, avant les transparents et les lueurs du jeu
     void Light(id<MTLCommandBuffer> commands, const Inputs& in);
+    // fumée des objets à aura (hdtextures::Entry::aura) et coups qui touchent, sur la scène finie, juste avant Grade ; à appeler à chaque image tant qu'il en reste
+    void Aura(id<MTLCommandBuffer> commands, const Inputs& in);
     // sur la scène finie, avant l'agrandissement
     void Grade(id<MTLCommandBuffer> commands, id<MTLTexture> color, uint64_t frame);
 }

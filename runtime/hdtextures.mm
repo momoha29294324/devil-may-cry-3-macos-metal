@@ -1,4 +1,5 @@
 #include "hdtextures.h"
+#include "gpu.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -70,6 +71,12 @@ namespace hdtextures
         return hash;
     }
 
+    id<MTLTexture> Entry::Color() const
+    {
+        constexpr uint64_t Step = 3;   // le jeu tourne à 60 images/s : 20 images animées par seconde, arrêtées avec lui en pause
+        return frames.empty() ? color : frames[size_t(gpu::Stats().frame / Step % frames.size())];
+    }
+
     const Entry* Find(uint64_t hash)
     {
         auto it = entries.find(hash);
@@ -87,10 +94,21 @@ namespace hdtextures
                     const std::string base = folder + name;
                     e->color = Load(@((base + ".hd").c_str()));
                     e->relief = Load(@((base + "_relief.hd").c_str()));
+                    for (int i = 0; e->color && i < 100; i++)
+                    {
+                        char part[16];
+                        snprintf(part, sizeof(part), "_anim%02d.hd", i);
+                        id<MTLTexture> frame = Load(@((base + part).c_str()));
+                        if (!frame)
+                            break;
+                        e->frames.push_back(frame);
+                    }
+                    if (NSString* kind = [NSString stringWithContentsOfFile:@((base + ".aura").c_str()) encoding:NSUTF8StringEncoding error:nil])
+                        e->aura = kind.intValue >= 1 && kind.intValue <= 3 ? kind.intValue : 1;
                     if (e->color)
                         e->ready.store(true, std::memory_order_release);
-                    fprintf(stderr, "[textures] %s : %lux%lu%s\n", name + 1, (unsigned long)e->color.width, (unsigned long)e->color.height,
-                        e->relief ? ", relief" : "");
+                    fprintf(stderr, "[textures] %s : %lux%lu%s, %zu images animées\n", name + 1, (unsigned long)e->color.width,
+                        (unsigned long)e->color.height, e->relief ? ", relief" : "", e->frames.size());
                 }
             });
         }

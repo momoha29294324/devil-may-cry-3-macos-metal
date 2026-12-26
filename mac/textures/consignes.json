@@ -13,10 +13,20 @@
   "B30B0F4A482DD075": 1.2,
   "AECFAE3281BBAF30": 1.4,
   "10BAC4D66A50C5A6": 1.4,
-  "6F6A330860CB8ACF": 1.1
+  "6F6A330860CB8ACF": 1.1,
+  "1362EC35271BB4BD": 1.2,
+  "69E69CAA44E7E71B": 1.2,
+  "7B81D508A5F1F6D7": 1.2,
+  "BF81A9B7837CD6C4": 1.2,
+  "CBCF59DBF945C888": 1.2,
+  "8D157218FB755083": 1.2,
+  "44041419DD95A247": 1.2,
+  "694576A12F253E97": 1.2,
+  "E9FE6955F3E270FD": 1.2
  },
  "_sans_ia": {
-  "A8D021DA0345E316": 2.0
+  "A8D021DA0345E316": 2.0,
+  "D3ECC8251EC22EF8": 1.0
  },
  "0286F20C3D7EAE7A": "A worn dark red leather coat with black straps and silver buckles, white fur trims, dull gold embroidery along the hem. Leather has soft continuous folds and fine creases, the embroidery is a clean continuous scrolling thread, the buckles are crisp metal. The torn edges against white keep exactly the same outline.",
  "_grain": {
@@ -47,10 +57,32 @@
     0.445,
     0.4
    ]
+  ],
+  "1362EC35271BB4BD": [
+   [
+    0.0,
+    0.0,
+    0.94,
+    0.03
+   ]
+  ],
+  "4D55472AE0B784E0": [
+   [
+    0.0,
+    0.0,
+    0.94,
+    0.03
+   ]
   ]
  },
  "_formes": {
-  "08F79DFC4FCED5C5": 1.5
+  "08F79DFC4FCED5C5": 1.5,
+  "69E69CAA44E7E71B": 9,
+  "BF81A9B7837CD6C4": 9,
+  "7B81D508A5F1F6D7": 9,
+  "1362EC35271BB4BD": 9,
+  "E9FE6955F3E270FD": 9,
+  "CBCF59DBF945C888": 9
  },
  "_salle_1": [
   "0286F20C3D7EAE7A",
@@ -96,5 +128,78 @@
   "EC1053CFC9D25287",
   "F1C6A66E904BDB9A",
   "FE9DD8BE73FDBA39"
- ]
+ ],
+ "602C1F2E52E23139": "Worn dark brown leather straps, belts and pouches with yellow and red stitching, small rivets, steel buckles and rings. Leather has fine creases and polished worn edges, stitches are regular thread, metal is crisp steel.",
+ "626213F3D4A71825": "Skin and clothes map of a stylised young woman fighter: white creased cotton shirt, black hair strands, dark purple cloth, red glossy leather with black lacing, checked skirt with leather pocket, small beaded necklace. Keep THIS face exactly, do not replace it with a generic one: eyes, brow, nose, mouth and ear stay at the same place, size and shape, same cold expression, clean pale skin with subtle pores, no freckles, no stubble, no lipstick added. Her lips and red-brown eye keep their colour. The faint scar across the nose stays. Bare skin areas are smooth and natural, without blotches.",
+ "0011CF10DC478A82": "Demonic armour: dark blue scales, chitin plates, pale bone claws and ribs, thin red veins, a green slit eye. Each scale is a clean separate plate with a hard satin edge. The light grey panel stays a soft cloudy grey.",
+ "6D0BC0E53E9F2A61": "Demonic armour: teal-blue scales, chitin plates, pale bone claws and ribs, thin red veins, a green slit eye. Each scale is a clean separate plate with a hard satin edge. Flat blue-grey panels stay flat.",
+ "1362EC35271BB4BD": "Japanese katana parts, each in its own horizontal strip: smooth glossy black-purple lacquered scabbard with one soft continuous highlight along its length (no streaks, no speckles, no pixel blocks), a gold band, a sharp simple golden lightning-shaped emblem on the left (keep that exact simple angular shape), polished steel blade with a clean softly wavy temper line and perfectly straight edges, flat old-gold strip, braided pale purple silk handle wrap with regular folds, bronze oval guard with the same three dark openings.",
+ "19C5DB2279160D5C": "Clothes of an elegant swordsman: deep blue leather coat with gold piping, dark purple ribbed vest, dark brown leather boots, nearly black trousers, a small patch of skin. Fine leather grain, soft continuous folds, clean seams.",
+ "DC7363CF17766E0B": "Clothes of an elegant swordsman: deep blue leather coat with gold piping, purple-grey ribbed vest with a torn hole showing skin, dark brown leather boots, nearly black trousers. Fine leather grain, soft continuous folds, clean seams.",
+ "BBCBE212D6DD9122": "Deep blue leather coat with embroidered pale blue serpent ornament, dark gold piping, engraved round buttons, and a small face. The embroidery is clean raised thread with the exact same outline. The flat teal panel stays perfectly flat. Keep THIS face exactly, do not replace it with a generic one: eyes, brow, nose, mouth and ear stay at the same place, size and shape, same cold expression, clean pale skin with subtle pores, no freckles, no stubble, no lipstick added. ",
+ "6B4A9418B902823A": "Bare torso skin with calm anatomical shading, two small views of the same face, a gold ornament with a red faceted gem and a fine chain, a brown leather glove. Skin is smooth and natural with subtle pores, no blotches, no body hair. The flat teal panel stays perfectly flat. Keep THIS face exactly, do not replace it with a generic one: eyes, brow, nose, mouth and ear stay at the same place, size and shape, same cold expression, clean pale skin with subtle pores, no freckles, no stubble, no lipstick added. ",
+ "52F7168898DB47D8": "Ornate demonic sword parts on pure black: steel blade, clawed hilt with an amber eye, bat-wing guard, dragon head, twisted grip ending in a skull, winged crest with gold inlay. Sculpted aged steel and silver with crisp highlights. The outline of every part stays exactly the same and the background stays pure black.",
+ "566D65CBD6A12F31": "Short silver-white hair painted in horizontal locks. Fine, clean, separate, glossy strands following exactly the same direction in each lock, soft roots. The flat grey gaps stay at the same place.",
+ "D2486EBCB5197320": "Short silver-white hair painted in horizontal locks. Fine, clean, separate, glossy strands following exactly the same direction in each lock. The black gaps stay pure black, same outline.",
+ "B18FA6380E55BEED": "Black demonic gauntlets and greaves: dark sculpted metal plates with worn satin edges and small scratches, white glowing panels. White panels stay smooth white gradients, black stays black.",
+ "440993F217F70B01": "Red leather coat of a stylised demon hunter: padded ribs, seams, zips with regular small teeth, olive canvas straps, pyramid studs, metal press buttons, skin and a face. Deep red leather with fine grain and soft continuous creases. Keep THIS face exactly, do not replace it with a generic one: eyes, brow, nose, mouth and ear stay at the same place, size and shape, same cold expression, clean pale skin with subtle pores, no freckles, no stubble, no lipstick added. ",
+ "8DFA01C271222596": "Red leather coat with stitched seams, dark navy leather panels, small steel buckles, and a face. Fine leather grain, soft continuous creases. Keep THIS face exactly, do not replace it with a generic one: eyes, brow, nose, mouth and ear stay at the same place, size and shape, same cold expression, clean pale skin with subtle pores, no freckles, no stubble, no lipstick added. ",
+ "4FA571C7A8034233": "Red leather coat with stitched seams, dark navy leather panels, small steel buckles, a silver ornament with a red faceted gem and chain on black, and a face. Fine leather grain, soft continuous creases. Keep THIS face exactly, do not replace it with a generic one: eyes, brow, nose, mouth and ear stay at the same place, size and shape, same cold expression, clean pale skin with subtle pores, no freckles, no stubble, no lipstick added. ",
+ "7D8CE73EC7A2C2FF": "Dark red worn leather trousers with a pocket, black leather boots, black belts with silver buckles, black gloves. Fine leather grain, creases stay in the same place.",
+ "7D8ABB226FFFECC3": "Dark purple nobleman's coat with red embroidered scrolls, gold ornament, silver ornament, red faceted gem, and a face. Embroidery is clean raised thread with exactly the same scrolls. Keep THIS face exactly, do not replace it with a generic one: eyes, brow, nose, mouth and ear stay at the same place, size and shape, same cold expression, clean pale skin with subtle pores, no freckles, no stubble, no lipstick added. ",
+ "CC5A1C937A773851": "Dark purple nobleman's coat with gold embroidered scrolls, gold ornaments, red faceted gem, and a pale corrupted face with blue veins and a red eye. Embroidery is clean raised thread with exactly the same scrolls. The flat teal patch stays flat. Keep THIS face exactly, do not replace it with a generic one: eyes, brow, nose, mouth and ear stay at the same place, size and shape, same cold expression, clean pale skin with subtle pores, no freckles, no stubble, no lipstick added. ",
+ "63E419D7B3FF6044": "Dark purple velvet cloth, silver ornamental lace on black, a blue faceted gem in a gold mount, black boots with gold trim, pale grey gloves. Ornaments keep exactly the same clean symmetrical curves.",
+ "187F3DBAA31936F7": "Demonic armour: dark red scales, black-blue leathery wings and plates, pale bone claws, thin veins, glowing slit eyes, a small silver skull. Each scale is a clean separate plate. The orange and green panels stay soft cloudy colours.",
+ "2A1C11E9153760CB": "Demonic armour: dark red scales, black-blue leathery wings and plates, pale bone claws, thin veins, a glowing slit eye. Each scale is a clean separate plate. The lilac panel stays soft and cloudy.",
+ "3ECD33D1E825FE66": "Demonic armour: dark red scales, black-blue leathery wings and plates, pale bone claws, thin veins, a glowing slit eye, a small silver skull. Each scale is a clean separate plate. The white panel stays soft and cloudy.",
+ "9AA49D02585AD6C8": "Organic demonic armour: black ribbed chitin, dark red flesh, aged gold ornaments, small mask. Wet satin surfaces with crisp ridges.",
+ "49FC5E6AD47CDC9B": "Greenish dark bronze demonic armour, sculpted faces and plates, purple cloth, thin gold lines on a dark mask, one orange glowing slit. Cast aged metal with crisp edges and worn highlights.",
+ "BF81A9B7837CD6C4": "The picture is tiny: redraw every shape cleanly at high resolution, never copy the pixel blocks. Twin serrated scimitars, one blue and one red, with a carved face at the end of each, brass and steel fittings. Carved stone-like metal with clean teeth, straight regular edges. The small purple and red glows stay soft.",
+ "026C32A45B78AD20": "Futuristic silver demonic gun: polished and brushed steel tubes, engraved ribs, round dark red glass lenses, a small sculpted face with a yellow eye. Straight lines are perfectly straight, lenses perfectly round.",
+ "CBCF59DBF945C888": "Dark teal-green ancient demonic sword: carved organic metal, pale bone ribs, near-black blade. Crisp carved ridges.",
+ "69E69CAA44E7E71B": "Ice nunchaku parts. The picture is tiny: redraw every shape cleanly at high resolution, never copy the pixel blocks. Dark steel plates with straight thin pale engraved lines (straight, smooth, constant width), dark blue braided metal, regular continuous white Celtic interlace bands on black, bright cyan clear ice with fine white cracks, one grey metal claw.",
+ "848D5367C677B2EB": "Separate rifle parts on black: gunmetal receiver, barrel, springs, magazine, worn wood and brown leather grip. Clean machined edges, straight lines straight, regular spring coils. Unreadable markings become plain engraved lines, never letters.",
+ "0692F222E8E923D4": "Separate double-barrel shotgun parts on black: blued steel barrels, engraved receiver, varnished walnut stock and grip, round muzzles. Clean machined edges, circles perfectly round, fine wood grain along the stock.",
+ "7B81D508A5F1F6D7": "Demonic sword parts. The picture is tiny: redraw every shape cleanly at high resolution, never copy the pixel blocks. Two polished steel blade strips with perfectly straight edges, and a black and silver sculpted hilt made of smooth curved bone ribs around a skull with two round red eyes, with interlaced smooth cords on the right.",
+ "656B0AD6CD258295": "Ornate demonic sword parts on pure black: steel blade, clawed hilt with an amber eye, bat-wing guard, dragon head, twisted grip ending in a skull, winged crest with gold inlay. Sculpted aged steel and silver with crisp highlights. The outline of every part stays exactly the same and the background stays pure black.",
+ "7CE9AB25A8849A00": "Skin and clothes map of a stylised young woman fighter: white creased cotton shirt, black hair strands, dark purple cloth, red glossy leather with black lacing, checked skirt with leather pocket, small beaded necklace. Keep THIS face exactly, do not replace it with a generic one: eyes, brow, nose, mouth and ear stay at the same place, size and shape, same cold expression, clean pale skin with subtle pores, no freckles, no stubble, no lipstick added. Her lips and red-brown eye keep their colour. The faint scar across the nose stays. Bare skin areas are smooth and natural, without blotches.",
+ "B8D4EE543E41CD93": "Demonic armour: dark blue scales, chitin plates, pale bone claws and ribs, thin red veins, a green slit eye. Each scale is a clean separate plate with a hard satin edge. The light grey panel stays a soft cloudy grey.",
+ "345BB6EED04BF2D6": "Demonic armour: dark red scales, black-blue leathery wings and plates, pale bone claws, thin veins, a glowing slit eye. Each scale is a clean separate plate. The lilac panel stays soft and cloudy.",
+ "58EADCA28EA5629A": "Short silver-white hair painted in horizontal locks. Fine, clean, separate, glossy strands following exactly the same direction in each lock, soft roots. The flat grey gaps stay at the same place.",
+ "0CD32C4C92430512": "Red leather coat with stitched seams, dark navy leather panels, small steel buckles, and a face. Fine leather grain, soft continuous creases. Keep THIS face exactly, do not replace it with a generic one: eyes, brow, nose, mouth and ear stay at the same place, size and shape, same cold expression, clean pale skin with subtle pores, no freckles, no stubble, no lipstick added. ",
+ "E1AEEB60DB94791C": "Red leather coat with stitched seams, dark navy leather panels, small steel buckles, and a face. Fine leather grain, soft continuous creases. Keep THIS face exactly, do not replace it with a generic one: eyes, brow, nose, mouth and ear stay at the same place, size and shape, same cold expression, clean pale skin with subtle pores, no freckles, no stubble, no lipstick added. ",
+ "230016B1EFA5EF83": "Demonic armour: dark red scales, black-blue leathery wings and plates, pale bone claws, thin veins, a glowing slit eye, a small silver skull. Each scale is a clean separate plate. The flat dark blue panel stays perfectly flat.",
+ "694576A12F253E97": "Demonic living guitar: violet and dark blue iridescent skin with drop-shaped ridges, bone-like metal spine, grey cracked stone-like body, small blue crossed-lace ornament. Smooth wet satin surfaces, crisp ridges.",
+ "B452C0EF87139DE1": "Heavy missile launcher and pistol parts, each in its own place: black gunmetal, bare steel tubes, bayonet, worn brass, orange varnished wooden grips. Clean machined edges, straight lines straight, bolts and vents regular. Unreadable markings become plain engraved lines, never letters.",
+ "B7DBE474A29FC8DA": "Deep blue leather coat with embroidered pale blue serpent ornament, dark gold piping, engraved round buttons. The embroidery is clean raised thread with the exact same outline.",
+ "D74670B4F12517CD": "Red leather coat of a stylised demon hunter: padded ribs, stitched seams, zips with small regular teeth, olive canvas straps, pyramid studs, metal press buttons. Deep red leather with fine grain and soft continuous creases. Bare muscular torso with smooth natural skin and calm anatomical shading, no body hair. ",
+ "B38F982AC29EA389": "Red leather coat of a stylised demon hunter: padded ribs, stitched seams, zips with small regular teeth, olive canvas straps, pyramid studs, metal press buttons. Deep red leather with fine grain and soft continuous creases. Bare muscular torso with smooth natural skin and calm anatomical shading, no body hair. ",
+ "658C5AB073C520C8": "Red leather coat of a stylised demon hunter: padded ribs, stitched seams, zips with small regular teeth, olive canvas straps, pyramid studs, metal press buttons. Deep red leather with fine grain and soft continuous creases. The torn black holes keep exactly the same outline and stay pure black.",
+ "0B10C30EADACF97B": "Red and black motorcycle parts: ribbed engine covers, chrome pipes, checkered red trims, round headlight. Clean machined metal, straight lines straight, circles round. Unreadable markings become plain engraved lines.",
+ "C0D840CB7907323B": "Red motorcycle parts: glossy red tank with a handwritten white name that must stay exactly as it is, chrome tubes, brake disc, gauges, worn leather, painted flames. Clean machined metal, circles perfectly round.",
+ "365C5849561F59B6": "White creased cotton shirt, dark purple cloth, red glossy leather with black lacing, black hair strands, smooth natural skin, a thin bead necklace. The lacing is regular and clean.",
+ "73A459384103D599": "Heavy missile launcher and pistol parts, each in its own place: black gunmetal, bare steel tubes, bayonet, worn brass, orange varnished wooden grips. Clean machined edges, straight lines straight, bolts and vents regular. Unreadable markings become plain engraved lines, never letters.",
+ "9ACE44CE92D8832F": "Twin serrated scimitars, one blue and one red, with a carved snarling face at each end, brass fittings, rough woven beige bandage, torn teal and red cloth, black studded leather. The torn cloth keeps the same outline on black.",
+ "4B44184DEDB68BA7": "The picture is tiny: redraw every shape cleanly at high resolution, never copy the pixel blocks. Twin serrated scimitars, one blue and one red, with a carved face at the end of each, brass and steel fittings. Carved stone-like metal with clean teeth, straight regular edges. The small purple and red glows stay soft.",
+ "44041419DD95A247": "The picture is tiny: redraw every shape cleanly at high resolution, never copy the pixel blocks. Twin serrated scimitars, one blue and one red, with a carved face at the end of each, brass and steel fittings. Carved stone-like metal with clean teeth, straight regular edges. The small purple and red glows stay soft.",
+ "AE5716827ED98413": "Skin map of an old, bald, cruel man, seen flat. Keep THIS face exactly, do not replace it with a generic one: closed or half-closed eye, brow, nose, mouth, hairline and ear stay at the same place, size and shape, same expression. Natural skin with subtle pores and soft shading, no freckles, no stubble, no make-up added. The separate eyeball stays perfectly round with a crisp iris. Wrinkles on the brow and around the nose stay at the same place.",
+ "53F1A6455C77D0AE": "Side of the face of a cold elegant swordsman with short white hair. Keep THIS face exactly, do not replace it with a generic one: closed or half-closed eye, brow, nose, mouth, hairline and ear stay at the same place, size and shape, same expression. Natural skin with subtle pores and soft shading, no freckles, no stubble, no make-up added. The separate eyeball stays perfectly round with a crisp iris. ",
+ "5A9CFEF4F7EA7441": "Side of the face of a stylised young woman fighter with short black hair. Keep THIS face exactly, do not replace it with a generic one: closed or half-closed eye, brow, nose, mouth, hairline and ear stay at the same place, size and shape, same expression. Natural skin with subtle pores and soft shading, no freckles, no stubble, no make-up added. The separate eyeball stays perfectly round with a crisp iris. ",
+ "95006528978EC5BE": "Side of the face of a stylised young woman with brown hair. Keep THIS face exactly, do not replace it with a generic one: closed or half-closed eye, brow, nose, mouth, hairline and ear stay at the same place, size and shape, same expression. Natural skin with subtle pores and soft shading, no freckles, no stubble, no make-up added. The separate eyeball stays perfectly round with a crisp iris. ",
+ "EB970E0BB68994D4": "Short dark brown hair radiating from the crown. Fine clean separate glossy strands following exactly the same direction, the black background stays black.",
+ "645A33BAF19D350F": "Aged gold ornament with engraved swirls and a red faceted oval gem, on pure black. Crisp gem facets in exactly the same arrangement, warm worn gold.",
+ "4190CA06D3B81934": "Worn dark brown leather trousers, white hair strands, brown leather pouch, silver buckles, dark laced leather boots, patches of skin. Fine leather grain, clean stitches.",
+ "AA77AED6834947DF": "Two ornate semi-automatic pistols, one black and one ivory white with gold fittings, shown as separate parts. The engraved handwritten names stay exactly as they are, never new letters. Polished metal, straight slides, regular serrations, round muzzles.",
+ "1092F7D115CE4A27": "Clothes of an elegant swordsman. Fine leather grain, soft continuous folds, clean seams. Dark brown leather boots and nearly black trousers.",
+ "42E5CE7F5791C802": "Clothes of an elegant swordsman. Fine leather grain, soft continuous folds, clean seams. Deep blue coat with gold piping, dark purple ribbed vest.",
+ "E9FE6955F3E270FD": "Japanese katana parts, each in its own horizontal strip: smooth glossy black-purple lacquered scabbard with one soft continuous highlight along its length (no streaks, no speckles, no pixel blocks), a gold band, a sharp simple golden lightning-shaped emblem on the left (keep that exact simple angular shape), polished steel blade with a clean softly wavy temper line and perfectly straight edges, flat old-gold strip, braided pale purple silk handle wrap with regular folds, bronze oval guard with the same three dark openings.",
+ "FD96472128354BA4": "White-silver hair painted from the root on the left to the tips on the right, and a shorter fringe below. Fine clean separate glossy strands following exactly the same curves.",
+ "919760C42B937939": "Dark green-black laced leather boots seen from several sides and one rubber sole. Clean regular laces, fine leather grain, regular tread.",
+ "771DC9E2E8049902": "Fabric and leather: dark blue padded cloth, brown knitted wool, a leather panel edged with red piping. Regular knit, clean stitches.",
+ "D5EA1A712FC7BB49": "Fabric and leather: dark blue padded cloth, brown knitted wool, a leather panel edged with red piping. Regular knit, clean stitches.",
+ "07FF301D153D5B2C": "Black leather gloves and dark cloth, very dark, with soft folds and fine grain. Keep it very dark.",
+ "80004168BAD079B1": "Old man's hands and arms, natural wrinkled skin, knuckles and nails at the same place.",
+ "21FB0666A795CC15": "Brown leather fingerless glove and skin with fingernails. Fine worn leather with regular stitches, natural skin.",
+ "8D157218FB755083": "Ice nunchaku parts. The picture is tiny: redraw every shape cleanly at high resolution, never copy the pixel blocks. Dark steel plates with straight thin pale engraved lines (straight, smooth, constant width), dark blue braided metal, regular continuous white Celtic interlace bands on black, bright cyan clear ice with fine white cracks, one grey metal claw.",
+ "23D2706889870D89": "Skin map of an old, bald, cruel man, seen flat. Keep THIS face exactly, do not replace it with a generic one: closed or half-closed eye, brow, nose, mouth, hairline and ear stay at the same place, size and shape, same expression. Natural skin with subtle pores and soft shading, no freckles, no stubble, no make-up added. The separate eyeball stays perfectly round with a crisp iris. Wrinkles on the brow and around the nose stay at the same place."
 }

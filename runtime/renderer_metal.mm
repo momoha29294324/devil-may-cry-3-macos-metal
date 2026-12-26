@@ -17,6 +17,7 @@
 #include "buttons.h"
 #include "gpu.h"
 #include "hdtextures.h"
+#include "hits.h"
 #include "input.h"
 #include "kernel.h"
 #include "remaster.h"
@@ -115,7 +116,7 @@ inline bool AlphaPass(float a, float ref)
     }
 }
 struct RayVertex { packed_float2 uv; uint color; };
-// remaster : ce que le relief ajoute à la normale, dans le monde, et la rugosité (son dernier bit : 1 pour un personnage, voir compose).
+// remaster : ce que le relief ajoute à la normale, dans le monde, et la rugosité (ses trois derniers bits : 1 pour un personnage, puis la sorte d'aura fois 2, voir compose et smoke).
 // K : écran -> monde, voir remaster::Frame
 inline float4 Material(VOut in, constant float4* K, float3 relief, float skin)
 {
@@ -137,7 +138,7 @@ inline float4 Material(VOut in, constant float4* K, float3 relief, float skin)
         n = normalize((t * d.x + s * d.y) * size * side + n * sqrt(max(1.0 - dot(d, d), 0.05)));
         rough = relief.z;
     }
-    return float4((n - plane) * 0.5 + 128.0 / 255.0, (floor(saturate(rough) * 127.0) * 2.0 + skin) / 255.0);
+    return float4((n - plane) * 0.5 + 128.0 / 255.0, (floor(saturate(rough) * 31.0) * 8.0 + skin) / 255.0);
 }
 // position précédente moins position actuelle, en fraction de l'image (y vers le bas)
 inline float2 Motion(VOut in)
@@ -411,6 +412,7 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
             bool ready = false;
             int level = 0, chosen = RemasterLevels;   // chosen : niveau remis par la touche avant/après
             remaster::Camera camera, previous;
+            remaster::Camera world3d;                 // la même, dans le vrai monde : lue sur un personnage. Le décor mêle à la sienne la place de l'objet
             bool lit = false;                         // la lumière de cette image est déjà posée
             bool graded = false;                      // son étalonnage aussi
             uint64_t lastLit = 0;
@@ -419,6 +421,8 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
             uint32_t color = 0, depth = 0;            // surfaces de la scène
             float world[4][4] = {};                   // écran -> monde de cette image
             id<MTLTexture> material;                  // niveau 2 : normale et rugosité de chaque pixel
+            uint64_t aura = 0;                        // dernière image où un objet à aura a été dessiné ou un coup a touché
+            float power = 0, white = 0;               // l'aura suit le rang de style, et l'arme en main, en douceur
         } rm;
 
         // cible principale : 16:9 plein cadre avec profondeur
@@ -474,14 +478,15 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
         bool openMotion = false, openMaterial = false;
 
         // ouvre (ou garde) l'encodeur de cette cible ; les effacements en attente deviennent l'action de chargement
-        void BeginEncoder(const Target& t)
+        // marked : objet à aura dessiné après la lumière, sa marque va quand même dans rm.material
+        void BeginEncoder(const Target& t, bool marked = false)
         {
             Surface* color = t.color ? &ColorSurface(t) : nullptr;
             DepthSurface* depth = t.depth ? &DepthFor(t) : nullptr;
             const bool motion = WantMotion() && IsMain(t) && !fx.afterScene;
             id<MTLTexture> c = color ? color->texture : nil, d = depth ? depth->texture : nil;
             // la normale de chaque pixel, tant que la lumière n'est pas posée
-            const bool material = motion && rm.level >= 2 && !rm.lit;
+            const bool material = motion && rm.level >= 2 && (!rm.lit || marked);
             const bool pending = (color && color->clear) || (depth && (depth->clearDepth || depth->clearStencil));
             if (encoder && c == openColor && d == openDepth && motion == openMotion && material == openMaterial && !pending)
                 return;
@@ -510,7 +515,7 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
                 pass.colorAttachments[2].texture = rm.material;
                 pass.colorAttachments[2].loadAction = color->clear ? MTLLoadActionClear : MTLLoadActionLoad;
                 pass.colorAttachments[2].storeAction = MTLStoreActionStore;
-                pass.colorAttachments[2].clearColor = MTLClearColorMake(0.5, 0.5, 0.5, 178.0 / 255.0);
+                pass.colorAttachments[2].clearColor = MTLClearColorMake(0.5, 0.5, 0.5, 176.0 / 255.0);
             }
             if (depth)
             {
@@ -1474,7 +1479,8 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
             for (uint32_t i = 0; i < 16; i++)
                 if ((op.textureMask >> i & 1) && !op.images[i] && op.textures[i].address != relit)
                     MarkRead(op.textures[i].address);
-            BeginEncoder(op.target);
+            const bool marked = rm.level >= 2 && op.hd && op.images[0] && op.state.depthWrite && op.hd->ready.load(std::memory_order_acquire) && op.hd->aura;
+            BeginEncoder(op.target, marked);
             PipelineKey key = op.pipeline;
             if (!openMotion)
                 key.motion = key.motionWrite = 0;
@@ -1483,9 +1489,9 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
             {
                 key.material = op.state.depthWrite && key.ps && rm.camera.valid ? 2 : 1;
                 key.relief = key.material == 2 && hd && hd->relief;
-                if (rm.level >= 3 && !rm.noRays && key.material == 2 && op.triangles && op.vertexBuffers.size() / 2 <= 13)
+                if (rm.level >= 3 && !rm.lit && !rm.noRays && key.material == 2 && op.triangles && op.vertexBuffers.size() / 2 <= 13)
                     rayDraws.push_back({ key.vs, op.vsConstants, { op.vertexBuffers.begin(), op.vertexBuffers.begin() + op.vertexBuffers.size() / 2 },
-                        op.uniforms, op.vertices, op.triangles, hd ? hd->color : op.images[0] ? op.images[0] : whiteTexture, op.rayKey, op.constantBytes });
+                        op.uniforms, op.vertices, op.triangles, hd ? hd->Color() : op.images[0] ? op.images[0] : whiteTexture, op.rayKey, op.constantBytes });
             }
             id<MTLRenderPipelineState> pipeline = Pipeline(key);
             if (!pipeline)
@@ -1515,12 +1521,18 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
             if (key.ps)
             {
                 [encoder setFragmentBuffer:op.psConstants.buffer offset:op.psConstants.offset atIndex:0];
-                [encoder setFragmentBytes:&op.uniforms length:sizeof(Uniforms) atIndex:1];
+                Uniforms uniforms = op.uniforms;
+                if (hd && hd->aura && key.material == 2)
+                {
+                    uniforms.skin += 2 * hd->aura;
+                    rm.aura = renderFrame;
+                }
+                [encoder setFragmentBytes:&uniforms length:sizeof(Uniforms) atIndex:1];
                 float sizes[16][2] = {};
                 for (uint32_t i = 0; i < 16; i++)
                     if (op.textureMask >> i & 1)
                     {
-                        id<MTLTexture> image = i == 0 && hd ? hd->color : op.images[i];
+                        id<MTLTexture> image = i == 0 && hd ? hd->Color() : op.images[i];
                         bool depth = false;
                         const bool mips = image && image != whiteTexture;
                         if (!image)
@@ -1741,6 +1753,7 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
             fx.jitterX = fx.jitterY = 0;
             rm.previous = rm.camera;
             rm.camera.valid = false;
+            rm.world3d.valid = false;
             rm.lit = rm.graded = false;
             rayDraws.clear();
             if (upscaling)
@@ -1925,6 +1938,30 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
             rm.graded = true;
             EndEncoder();
             Flush(SceneStage);
+            std::vector<hits::Hit> landed;
+            if (rm.level >= 2)
+                landed = hits::Recent();
+            if (!landed.empty())
+                rm.aura = renderFrame;
+            rm.power += (std::max(float(hits::Rank()) / 7, hits::Devil() ? 0.6f : 0.0f) - rm.power) * 0.04f;
+            if (rm.level >= 2 && rm.aura && renderFrame - rm.aura < 90)   // le temps que la fumée se dissipe
+            {
+                remaster::Inputs in;
+                in.power = rm.power;
+                in.white = rm.white += ((hits::InHand() == hits::White ? 1.0f : 0.12f) - rm.white) * 0.15f;
+                for (const hits::Hit& h : landed)
+                    in.impacts.push_back({ h.x, h.y, h.z, h.power, float(h.kind), float(std::max<int64_t>(int64_t(gpu::Stats().frame - h.frame), 0)), float(h.seed % 97), 0 });
+                in.color = ColorSurface(t).texture;
+                in.depth = DepthFor(t).texture;
+                in.motion = fx.motion;
+                in.material = rm.material;
+                in.camera = rm.world3d.valid ? rm.world3d : rm.camera;
+                if (!rm.world3d.valid)
+                    in.impacts.clear();
+                in.frame = renderFrame;
+                in.reset = fx.reset;
+                remaster::Aura(Commands(), in);
+            }
             remaster::Grade(Commands(), ColorSurface(t).texture, renderFrame);
             Flush(LightStage);
         }
@@ -2729,6 +2766,9 @@ fragment float4 touch_ps(TOut in [[stage_in]]) { return in.color; }
             rm.depth = call.target.depth;
             rm.camera.valid = rm.camera.valid && remaster::ScreenToWorld(rm.camera, rm.world);
         }
+
+        if (rm.level && !fx.afterScene && !rm.world3d.valid && call.vs->relativeConstants && state.depthTest && IsMain(call.target))
+            dmc3::ReadCamera(call, op.uniforms.wide, rm.world3d);
 
         // constantes tassées (voir PackConstants)
         static std::vector<float> packed;

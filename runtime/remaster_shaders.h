@@ -12,8 +12,10 @@ struct Frame
     float2 size, texel;               // scène
     float2 jitter;                    // en coordonnées écran (-1..1)
     float a, b;                       // profondeur du jeu : W = b / (profondeur - a)
-    uint frame, reset, debug, material, samples, parts, pad[2];
+    uint frame, reset, debug, material, samples, parts, aura, hits;
+    float power, white, pad1, pad2;   // power : force de l'aura, 0 (calme) à 1 ; white : celle de l'aura de lumière, faible quand l'arme n'est pas en main
 };
+struct Impact { float4 at, how; };    // point du monde et force ; sorte d'aura, âge en images, tirage
 constant float Relief = 0.95;         // force du relief : au-delà, le crépi devient du gravier
 constant float Far = 20000.0;         // au-delà : ciel, décor lointain
 
@@ -443,6 +445,77 @@ kernel void gather(uint2 id [[thread_position_in_grid]], constant Frame& f [[buf
 }
 
 // 6. application sur la scène
+inline float Hash(float3 p) { p = fract(p * float3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
+inline float Cloud(float3 p)   // bruit lisse, 0..1
+{
+    float3 i = floor(p), k = fract(p);
+    k = k * k * (3.0 - 2.0 * k);
+    float v = 0.0;
+    for (int n = 0; n < 8; n++)
+    {
+        float3 o = float3(n & 1, n >> 1 & 1, n >> 2);
+        float3 g = mix(1.0 - k, k, o);
+        v += Hash(i + o) * g.x * g.y * g.z;
+    }
+    return v;
+}
+
+// une unité du monde à cette distance, en fraction de l'écran
+inline float2 Unit(constant Frame& f, float w) { return float2(f.texel.x / f.texel.y, 1.0) / (max(w, 50.0) * length(f.ky.xyz)); }
+
+// aura : fumée qui naît sur les objets marqués (Material) et sur les coups qui touchent, monte en tournant et se dissipe.
+// Rouge : densité ; vert : densité x distance ; bleu et alpha : la part de cette densité qui est violette ou blanche
+kernel void smoke(uint2 id [[thread_position_in_grid]], constant Frame& f [[buffer(0)]], constant Impact* hits [[buffer(2)]],
+    texture2d<float> materials [[texture(0)]], depth2d<float> depth [[texture(1)]], texture2d<float> history [[texture(2)]],
+    texture2d<float> motion [[texture(3)]], texture2d<float, access::write> out [[texture(4)]])
+{
+    float2 size = float2(out.get_width(), out.get_height()), uv = (float2(id) + 0.5) / size;
+    float4 born = 0.0;
+    float body = 0.0;
+    uint2 last = uint2(materials.get_width(), materials.get_height()) - 1;
+    for (int i = 0; i < 4; i++)
+    {
+        uint2 p = min(id * 2 + uint2(i & 1, i >> 1), last);
+        uint m = uint(materials.read(p).w * 255.0 + 0.5), kind = m >> 1 & 3;
+        if (kind) { born += (kind == 3 ? 0.11 * f.white : 0.25) * float4(1.0, Distance(f, depth.read(p)), kind == 2, kind == 3); body += 0.25 * (m & 1); }
+    }
+    // au repos, une aura mince ; en mouvement, la lame en laisse beaucoup plus derrière elle ; le style la nourrit
+    float speed = length(motion.sample(Nearest, uv).xy * f.size) * 1080.0 / f.size.y;
+    float4 result = born * mix(mix(0.30, 0.80, f.power) * (1.0 - 0.3 * body), 1.0 - 0.35 * body, smoothstep(2.5, 14.0, speed));
+    for (uint i = 0; i < f.hits; i++)
+    {
+        float age = hits[i].how.y, power = hits[i].at.w;
+        float3 s = Screen(f, hits[i].at.xyz);
+        if (age > 7.0 || s.z < 20.0) continue;
+        float r = length((uv - s.xy) / Unit(f, s.z)), reach = (22.0 + age * 9.0) * power;
+        float v = smoothstep(reach, reach * 0.3, r) * (0.35 + 0.65 * Cloud(float3((uv - s.xy) / Unit(f, s.z) / 13.0, hits[i].how.z * 3.7))) * (1.0 - age / 9.0);
+        if (v > result.x) result = v * float4(1.0, s.z, hits[i].how.x == 2.0, hits[i].how.x == 3.0);
+    }
+    if (f.aura == 2)
+    {
+        float2 from = uv + motion.sample(Nearest, uv).xy;
+        // distance de la fumée ici ou juste en dessous : elle donne l'échelle du mouvement
+        float2 near = 0.0;
+        for (int i = 0; i < 9; i++) near += history.sample(Linear, from + float2(float(i % 3 - 1) * 0.008, float(i / 3) * 0.011 - 0.004)).xy;
+        if (near.x > 1e-4)
+        {
+            float2 unit = Unit(f, near.y / near.x);
+            float3 p = float3(uv / unit / 16.0, float(f.frame) * 0.035);
+            p.y += float(f.frame) * 0.05;
+            float2 swirl = float2(Cloud(p), Cloud(p + 19.7)) - 0.5;
+            from += (float2(0.0, 1.15 + 1.15 * f.power) + swirl * float2(5.0, 2.6) * (1.0 + 0.4 * f.power)) * unit;
+            float2 around = unit * 1.3;
+            float4 h = history.sample(Linear, from) * 0.6;
+            for (int i = 0; i < 4; i++) h += history.sample(Linear, from + around * float2(i & 1 ? 1.0 : -1.0, i & 2 ? 1.0 : -1.0)) * 0.1;
+            float left = max(h.x * mix(0.95, 0.972, f.power) - mix(0.009, 0.006, f.power), 0.0);
+            h *= h.x > 1e-5 ? left / h.x : 0.0;
+            if (any(from < 0.0) || any(from > 1.0)) h = 0.0;
+            if (h.x > result.x) result = h;
+        }
+    }
+    out.write(result, id);
+}
+
 kernel void compose(uint2 id [[thread_position_in_grid]], constant Frame& f [[buffer(0)]],
     texture2d<float, access::read_write> color [[texture(0)]], depth2d<float> depth [[texture(1)]],
     texture2d<float> occlusion [[texture(2)]], texture2d<float> mirror [[texture(3)]], texture2d<float> distances [[texture(4)]],
@@ -506,7 +579,8 @@ kernel void compose(uint2 id [[thread_position_in_grid]], constant Frame& f [[bu
             light = Luma(c);
         }
         // l'occultation épargne ce qui brille (juke-box, fenêtres)
-        float shade = mix(pow(saturate(ao.a * 1.12), 1.5), 1.0, smoothstep(0.12, 0.6, light));
+        // personnage : yeux, nez et bouche sont peints avec leurs ombres ; l'occultation entière les noircissait une deuxième fois
+        float shade = mix(pow(saturate(ao.a * 1.12), body ? 0.6 : 1.5), 1.0, smoothstep(0.12, 0.6, light));
         // la matière n'est pas connue : la teinte du pixel en tient lieu
         float3 matter = c / (light + 0.06) * 0.45;
         float room = 1.0 - smoothstep(0.15, 0.7, light);   // ce qui est déjà clair reçoit moins : les blancs gardent leurs détails
@@ -538,6 +612,124 @@ kernel void compose(uint2 id [[thread_position_in_grid]], constant Frame& f [[bu
     if (f.debug == 5) c = f.material ? materials.read(id).www : float3(0.0);
     float dither = (Noise(float2(id), f.frame) - 0.5) / 255.0;
     color.write(float4(ToGamma(c) + dither, source.a), id);
+}
+
+// éclairs : lignes de niveau d'un bruit qui change d'un coup toutes les 3 images
+inline float Arc(float2 p, uint frame, float sharp)
+{
+    float3 q = float3(p, float(frame / 3) * 7.31);
+    float n = Cloud(q) * 0.7 + Cloud(q * 2.7 + 3.0) * 0.3;
+    return pow(saturate(1.0 - abs(n * 2.0 - 1.0)), sharp) * step(0.45, Hash(float3(float(frame / 3), 3.0, 8.0) + floor(p.x * 0.35)));
+}
+
+// la fumée de l'aura sur la scène finie, juste avant l'étalonnage. 1 : noire au coeur, rouge au bord ; 2 : violette, avec des éclairs ;
+// 3 : de la lumière, rien de noir
+kernel void aura(uint2 id [[thread_position_in_grid]], constant Frame& f [[buffer(0)]], texture2d<float, access::read_write> color [[texture(0)]],
+    depth2d<float> depth [[texture(1)]], texture2d<float> materials [[texture(2)]], texture2d<float> smoke [[texture(3)]])
+{
+    float2 uv = (float2(id) + 0.5) * f.texel;
+    float4 s = smoke.sample(Linear, uv);
+    if (s.x < 0.004) return;
+    float at = s.y / s.x;
+    if (Distance(f, depth.read(id)) < at - 5.0) return;   // un objet passe devant
+    float violet = saturate(s.z / s.x), white = saturate(s.w / s.x), dark = saturate(1.0 - violet - white);
+    float4 source = color.read(id);
+    float3 c = ToLinear(source.rgb);
+    bool self = (uint(materials.read(id).w * 255.0 + 0.5) & 6) != 0;
+    float2 unit = Unit(f, at);
+    float3 p = float3(uv / unit / 7.0, float(f.frame) * 0.05);
+    p.y += float(f.frame) * 0.14;
+    float n = Cloud(p) * 0.65 + Cloud(p * 2.3 + 7.0) * 0.35;
+    float d = s.x + (n - 0.55) * 0.42 * smoothstep(0.0, 0.22, s.x);
+    float thick = 0.0;   // la plus forte densité alentour : une fumée qui s'éteint ne devient pas une tache rouge
+    for (int i = 0; i < 4; i++) thick = max(thick, smoke.sample(Linear, uv + unit * 5.0 * float2(i == 0 ? 1.0 : i == 1 ? -1.0 : 0.0, i == 2 ? 1.0 : i == 3 ? -1.0 : 0.0)).x);
+    float core = smoothstep(0.045, 0.20, d) * (self ? 0.12 : 1.0) * (dark * 0.96 + violet * 0.62);
+    float rim = smoothstep(0.004, 0.035, d) * (1.0 - smoothstep(0.045, 0.13, d));
+    float vein = pow(1.0 - abs(n * 2.0 - 1.0), 14.0) * smoothstep(0.22, 0.5, s.x) * (self ? 0.0 : 1.0);
+    c = mix(c, float3(0.0025, 0.0, 0.0015) * dark + float3(0.010, 0.002, 0.030) * violet, core);
+    c += (float3(0.60, 0.010, 0.028) * dark + float3(0.20, 0.045, 0.75) * violet) * rim * (0.25 + 0.9 * n) * smoothstep(0.03, 0.16, thick);
+    c += (float3(0.70, 0.015, 0.035) * dark + float3(0.30, 0.08, 0.95) * violet) * vein * (0.30 + 0.5 * f.power);
+    // éclairs : toujours sur Nevan, seulement à partir de « Sweet! » pour l'aura noire
+    float arc = Arc(uv / unit / 9.0, f.frame, 26.0) * smoothstep(0.05, 0.25, s.x) * (violet + dark * smoothstep(0.62, 1.0, f.power));
+    c += (float3(1.10, 0.030, 0.060) * dark + float3(0.65, 0.38, 1.60) * violet) * arc * 1.3;
+    // lumière : un halo doux et doré sans grain de fumée, et quelques filaments vifs
+    float glow = s.x * s.x / (s.x * s.x + 0.07), wisp = pow(1.0 - abs(n * 2.0 - 1.0), 9.0) * smoothstep(0.08, 0.40, s.x);
+    c += (float3(1.00, 0.86, 0.58) * glow * 0.34 + float3(1.00, 0.95, 0.80) * wisp * 0.30) * white * (self ? 0.25 : 0.75 + 0.6 * f.power);
+    color.write(float4(ToGamma(c), source.a), id);
+}
+
+// un coup d'arme qui touche : éclat de matière noire à pointes, fissures rouges, entaille et braises (1) ; foudre violette (2) ;
+// onde et rayons de lumière (3). Dessiné face à la caméra autour du point touché, en unités du monde (Dante en fait environ 185)
+kernel void impact(uint2 id [[thread_position_in_grid]], constant Frame& f [[buffer(0)]], constant Impact* hits [[buffer(2)]],
+    texture2d<float, access::read_write> color [[texture(0)]], depth2d<float> depth [[texture(1)]])
+{
+    float2 uv = (float2(id) + 0.5) * f.texel;
+    float w = Distance(f, depth.read(id));
+    float4 source = color.read(id);
+    float3 c = ToLinear(source.rgb);
+    bool touched = false;
+    for (int i = int(f.hits) - 1; i >= 0; i--)
+    {
+        float3 s = Screen(f, hits[i].at.xyz);
+        float shown = smoothstep(s.z - 260.0, s.z - 110.0, w);   // caché par un objet bien devant, sans bord net sur le sol
+        if (s.z < 20.0 || shown <= 0.0) continue;
+        float2 p = (uv - s.xy) / Unit(f, s.z);
+        p.y = -p.y;
+        float r = length(p), R = 82.0 * hits[i].at.w;
+        if (r > R * 2.0) continue;
+        touched = true;
+        shown *= 1.0 - smoothstep(R * 1.55, R * 2.0, r);
+        float3 before = c;
+        int kind = int(hits[i].how.x);
+        float age = hits[i].how.y / 60.0, seed = hits[i].how.z, grow = 1.0 - exp(-(age + 0.012) * 17.0);
+        float2 way = p / max(r, 1e-3);
+        float n = Cloud(float3(way * 2.4 + seed * 3.1, seed)), spike = Cloud(float3(way * 7.5 + seed, seed * 1.7 + 2.0));
+        // entaille : une ligne très fine, ouverte et refermée en 0,2 s
+        float tilt = fract(seed * 0.618) * 3.1416;
+        float2 along = float2(cos(tilt), sin(tilt));
+        float open = (1.0 - saturate(abs(dot(p, along)) / (R * 1.75 * min(1.0, age * 25.0 + 0.4)))) * R * 0.060 * (1.0 - smoothstep(0.04, 0.20, age));
+        float cut = open > 0.02 ? smoothstep(open, open * 0.25, abs(dot(p, float2(-along.y, along.x)))) : 0.0;
+        // fissures : 9 lignes brisées qui partent du point ; la foudre change de tracé toutes les 3 images
+        float move = kind == 2 ? floor(hits[i].how.y / 3.0) * 5.3 : 0.0;
+        float k = atan2(p.y, p.x) / 6.28318 * 9.0 + 9.0, cell = fmod(floor(k), 9.0), pick = Hash(float3(cell, seed, 5.0 + move));
+        float bend = (Cloud(float3(r * 0.075, cell * 7.0, seed + move)) - 0.5) * 0.9 + (Cloud(float3(r * 0.22, cell * 5.0, seed + move + 9.0)) - 0.5) * 0.35;
+        float reach = R * grow * (0.65 + 0.95 * pick), off = abs(fract(k) - 0.5 + (pick - 0.5) * 0.35 + bend * smoothstep(0.0, 25.0, r)) * r * 0.698;
+        float wide = 2.6 * saturate(1.0 - r / reach) + 0.35, crack = r < reach ? smoothstep(wide, wide * 0.2, off) * smoothstep(1.0, 0.6, r / reach) : 0.0;
+        float halo = r < reach ? exp(-off * 0.16) * (1.0 - r / reach) : 0.0;
+        // braises
+        float ember = 0.0;
+        for (int j = 0; j < 12; j++)
+        {
+            float a = Hash(float3(j, seed, 1.0)) * 6.28318, v = Hash(float3(j, seed, 2.0)), size = (1.4 + 2.2 * Hash(float3(j, seed, 3.0))) * saturate(1.0 - age / (0.30 + 0.35 * v));
+            float2 q = float2(cos(a), sin(a)) * R * (0.4 + 1.4 * v) * (1.0 - exp(-age * 6.5)) - float2(0.0, 190.0 * age * age);
+            if (size > 0.05) ember += smoothstep(size, size * 0.3, length(p - q));
+        }
+        float flash = exp(-r / (R * 0.22)) * (1.0 - smoothstep(0.0, 0.075, age)), late = 1.0 - smoothstep(0.22, 0.62, age);
+        if (kind == 1)
+        {
+            float fade = 1.0 - smoothstep(0.16, 0.48, age), edge = R * grow * (0.30 + 0.45 * n + 1.35 * spike * spike * spike);
+            float rim = smoothstep(edge * 0.90, edge * 0.985, r) * (1.0 - smoothstep(edge * 0.985, edge * 1.05 + 1.5, r));
+            c = mix(c, float3(0.0025, 0.0, 0.0015), (1.0 - smoothstep(edge * 0.90, edge, r)) * 0.985 * fade);
+            c += float3(0.85, 0.012, 0.030) * rim * fade;
+            c += (float3(1.25, 0.045, 0.050) * crack * 0.95 + float3(0.30, 0.004, 0.010) * halo * 0.12) * late;
+            c += float3(1.40, 0.16, 0.07) * ember + float3(1.50, 0.62, 0.62) * cut + float3(1.10, 0.10, 0.12) * flash;
+        }
+        else if (kind == 2)
+        {
+            c = mix(c, float3(0.010, 0.002, 0.030), exp(-r / (R * 0.5)) * 0.55 * late);
+            c += (float3(0.75, 0.48, 1.80) * crack * 1.5 + float3(0.22, 0.05, 0.75) * halo * 0.8) * late * (0.55 + 0.45 * Hash(float3(floor(hits[i].how.y / 2.0), seed, 4.0)));
+            c += float3(0.60, 0.40, 1.60) * ember + float3(0.90, 0.65, 1.60) * cut + float3(0.75, 0.50, 1.50) * flash;
+        }
+        else
+        {
+            float front = R * 1.35 * grow, ring = exp(-abs(r - front) / (1.5 + 22.0 * age)) * (1.0 - smoothstep(0.05, 0.28, age));
+            float ray = pow(spike, 4.0) * 2.6 * smoothstep(R * 1.8 * grow, 0.0, r) * (1.0 - smoothstep(0.05, 0.30, age));
+            c += float3(0.95, 0.92, 0.80) * ring * 0.55 + float3(1.00, 0.96, 0.84) * ray * 0.8 + float3(0.80, 0.86, 1.00) * exp(-r / (R * 0.45)) * 0.35 * (1.0 - smoothstep(0.0, 0.35, age));
+            c += float3(1.20, 1.10, 0.85) * ember + float3(1.20, 1.15, 1.00) * cut + float3(1.30, 1.25, 1.10) * flash;
+        }
+        c = mix(before, c, shown);
+    }
+    if (touched) color.write(float4(ToGamma(c), source.a), id);
 }
 
 // étalonnage : contraste doux, ombres froides et lumières chaudes, coins un peu plus sombres

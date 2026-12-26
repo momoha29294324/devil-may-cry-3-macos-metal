@@ -103,6 +103,15 @@ No textures are provided, because they are made from the game's own images. With
 rest of the remaster still works. The scripts used to make them from your copy are in `mac/textures/`. They call a paid Google Cloud
 image model, so read `generer.py` before running anything.
 
+Two optional extras, next to `<hash>.hd`: `<hash>_anim00.hd`, `_anim01.hd`... make an animated texture (20 images per second), and
+`<hash>.aura` puts an aura around whatever uses that texture: 1 = black and red smoke, 2 = violet lightning, 3 = light. The aura grows with
+the style rank.
+
+## Hit effects
+
+From remaster level 2, hits that land with Rebellion, Nevan and Beowulf get their own effect (dark burst, lightning, shockwave of light).
+They are not in the original game; level 1 or Cmd+6 turns them off.
+
 ## Known issues
 
 - Mission 1 has been played from start to finish by an automated test. **The later missions have not been checked systematically.**
@@ -118,6 +127,7 @@ image model, so read `generer.py` before running anything.
 |---|---|
 | `runtime/renderer_metal.mm` | Metal renderer, MetalFX, presentation |
 | `runtime/remaster.mm`, `remaster_shaders.h` | Remaster effects. They only need an image, its depth, its motion and the camera |
+| `runtime/hits.cpp` | Which hits land, where, with which weapon, and the style rank |
 | `runtime/scene_dmc3.h` | How the game's camera is found: the part to redo for another game |
 | `runtime/xenos_shader.cpp` | Xbox 360 shaders translated to GLSL and Metal |
 | `runtime/kernel_*.cpp` | Replacement for the Xbox 360 system (memory, threads, files, audio, saves) |

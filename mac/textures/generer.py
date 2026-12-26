@@ -16,8 +16,8 @@ MODEL = 'gemini-nano-banana-3'
 # très demandé (erreurs 429) : chaque refus passe au projet suivant. Ce modèle n'existe qu'en « global ».
 # PROJETS_VERTEX : fichier {"projects": ["..."]} ; sans lui, le projet courant de gcloud
 RELAY = os.path.expanduser(os.environ.get('PROJETS_VERTEX', ''))
-SIZE = {'couleur': '4K', 'hauteur': '2K'}
-PRICE = {'couleur': 0.115, 'hauteur': 0.052}
+SIZE = {'couleur': os.environ.get('COULEUR', '4K'), 'hauteur': '2K'}      # COULEUR=2K : deux fois moins cher, assez pour les personnages
+PRICE = {k: {'2K': 0.052, '4K': 0.115}[v] for k, v in SIZE.items()}
 PROMPT = {
     'couleur': (
         "This is a low-resolution texture map from a 3D scene (it is wrapped on geometry, so its layout must not change). "
@@ -61,7 +61,7 @@ def ask(kind, image, projects, auth, more='', instead=None):
         url = f'https://aiplatform.googleapis.com/v1/projects/{project}/locations/global/publishers/google/models/{MODEL}:generateContent'
         request = urllib.request.Request(url, json.dumps(body).encode(), {'Authorization': 'Bearer ' + auth, 'Content-Type': 'application/json'})
         try:
-            with urllib.request.urlopen(request, timeout=240) as r:
+            with urllib.request.urlopen(request, timeout=600) as r:
                 answer = json.load(r)
             break
         except urllib.error.HTTPError as e:
@@ -131,7 +131,7 @@ def main():
             done.append(kind)
         return ' et '.join(done) or 'déjà fait'
 
-    with cf.ThreadPoolExecutor(8) as pool:
+    with cf.ThreadPoolExecutor(int(os.environ.get('A_LA_FOIS', 8))) as pool:
         futures = {pool.submit(run, *j): j for j in jobs}
         for f in cf.as_completed(futures):
             print(futures[f][0], f.exception() or f.result(), flush=True)
