@@ -15,6 +15,7 @@
 #include "input.h"
 #include "renderer.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -470,12 +471,70 @@ namespace resume
         fprintf(stderr, "[reprise] mission %u terminée\n", finished);
     }
 
+    uint32_t wait = 0;   // images avant la prochaine sauvegarde automatique
+
+    // DMC3_COMMANDS=1 : ordres donnés au jeu pendant qu'il tourne, une ligne par ordre dans <sauvegardes>/../commande.txt (écrit
+    // ailleurs puis renommé) ; la réponse arrive dans reponse.txt. Lu seulement quand le joueur a la main : un ordre donné pendant un
+    // menu ou une cinématique attend la suite.
+    //   orbes N : ajoute N orbes rouges (N négatif : en retire) ; sauver : sauvegarde automatique dès que possible ; etat
+    void Commands()
+    {
+        static const bool on = [] { const char* e = getenv("DMC3_COMMANDS"); return e && atoi(e) != 0; }();
+        static uint32_t frames = 0;
+        if (!on || ++frames % 15)
+            return;
+        const char* env = getenv("DMC3_SAVE_DIR");
+        const fs::path dir = fs::path(env ? env : "saves").parent_path();
+        const std::string order = (dir / "commande.txt").string(), answer = (dir / "reponse.txt").string();
+        FILE* f = fopen(order.c_str(), "r");
+        if (!f)
+            return;
+        std::string reply;
+        char line[128];
+        const uint32_t orbs = kernel::Load32(Record) + 28;   // recopié dans la session (+44) par sub_822A17F0
+        while (fgets(line, sizeof(line), f))
+        {
+            int add = 0;
+            if (sscanf(line, "orbes %d", &add) == 1)
+            {
+                const int64_t before = kernel::Load32(orbs), after = std::clamp<int64_t>(before + add, 0, 9999999);
+                kernel::Store32(orbs, uint32_t(after));
+                wait = 0;
+                reply += "orbes " + std::to_string(before) + " -> " + std::to_string(after) + "\n";
+            }
+            else if (!strncmp(line, "sauver", 6))
+            {
+                wait = 0;
+                reply += "sauvegarde au prochain moment calme\n";
+            }
+            else if (!strncmp(line, "etat", 4))
+                reply += "mission " + std::to_string(kernel::Load32(Session)) + ", salle " + std::to_string(CurrentRoom()) + ", orbes " +
+                    std::to_string(kernel::Load32(orbs)) + "\n";
+            else
+                reply += "ordre inconnu\n";
+        }
+        fclose(f);
+        std::error_code ignored;
+        fs::remove(order, ignored);
+        fprintf(stderr, "[commande] %s", reply.c_str());
+        const std::string draft = answer + ".tmp";
+        if (FILE* out = fopen(draft.c_str(), "w"))
+        {
+            fputs(reply.c_str(), out);
+            fclose(out);
+            rename(draft.c_str(), answer.c_str());
+        }
+    }
+
     // à chaque image de la mission : une sauvegarde automatique à l'arrivée dans une salle, puis toutes les 30 secondes au calme
     void Tick(const PPCContext& ctx, uint32_t player)
     {
-        if (!Enabled() || slot < 0 || PlayerInControl() != player)
+        if (PlayerInControl() != player)
             return;
-        static uint32_t lastWorld = 0, lastRoom = 0, still = 0, wait = 0;
+        Commands();
+        if (!Enabled() || slot < 0)
+            return;
+        static uint32_t lastWorld = 0, lastRoom = 0, still = 0;
         static float height = 0;
         const uint32_t room = CurrentRoom();
         if (room != lastRoom || kernel::Load32(World) != lastWorld)

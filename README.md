@@ -75,6 +75,7 @@ DMC3_FRAMEGEN=1
 | `DMC3_BUTTONS` | `ps5` or `xbox` prompts | `ps5` |
 | `DMC3_STATUE_RANK` | highest style rank the flaming statues may ask for: `1` = D, `3` = B, `7` = SSS | original game |
 | `DMC3_RESUME` | 1 = autosave, and load back to the same place in the mission | 0 |
+| `DMC3_COMMANDS` | 1 = accept orders while the game runs: `mac/commande.sh orbes 500` (add red orbs), `sauver` (autosave now), `etat` (mission, room, orbs) | 0 |
 | `DMC3_RENDERER` | `opengl` for the fallback renderer | Metal |
 
 | Shortcut | Effect |
