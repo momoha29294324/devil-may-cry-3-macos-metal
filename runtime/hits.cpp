@@ -1,6 +1,7 @@
 // CDamageCalc (un par personnage) applique un coup : +12 celui qui le reçoit, +8 ses jauges (+8 la vie). vf3 = sub_821690B8, vf4 =
 // sub_82168DA0 : r3 le calcul, r4 l'attaque, r5 son auteur. Personnages et tirs : +20 genre (0 à 2 côté joueur : 0 Dante lui-même,
-// 2 ses balles ; 3 et 4 ennemis), +32 position. Dante : +16932 jauge de style (rang, puis points), tenue par sub_8237FC70.
+// 2 ses balles ; 3 et 4 ennemis), +32 position. Cette partie d'un personnage commence 80 octets après l'objet CPlDante, celui de
+// SetDante, Weapon, Rank et Devil. CPlDante : +17012 jauge de style (rang, puis points), tenue par sub_8237FC70.
 #include "hits.h"
 #include "gpu.h"
 #include "kernel.h"
@@ -16,7 +17,7 @@
 
 namespace
 {
-    constexpr uint32_t DanteTable = 0x8200CBC4, Style = 16932;   // armes : voir Weapon
+    constexpr uint32_t DanteTable = 0x8200CBC4, BatTable = 0x8200C5C4, Actor = 80, Style = 17012;   // armes : voir Weapon
     std::mutex mutex;
     std::vector<hits::Hit> recent;
     std::atomic<uint32_t> dante{ 0 };
@@ -34,15 +35,20 @@ namespace
     void Landed(uint32_t calc, uint32_t attack, uint32_t from, float before)
     {
         const uint32_t to = kernel::Load32(calc + 12);
-        if (!to || kernel::Load32(from) != DanteTable || kernel::Load32(from + 20) != 0 || kernel::Load32(to + 20) < 3)
+        if (!to || kernel::Load32(to + 20) < 3)
             return;
-        dante = from;
+        // les chauves-souris de Nevan font l'essentiel de ses dégâts : des tirs à part, plus faibles et nombreux
+        const bool sword = kernel::Load32(from) == DanteTable && kernel::Load32(from + 20) == 0;
+        const uint32_t player = sword ? from - Actor : dante.load();
+        if (!player || (!sword && (kernel::Load32(from) != BatTable || hits::Weapon(player) != 3)))
+            return;
+        dante = player;
         const float after = Life(calc), damage = before - after;
         static const bool log = getenv("DMC3_LOG_HITS") != nullptr;
         if (log)
-            fprintf(stderr, "[coup] arme %u, dégâts %g, vie %g, rang %u\n", hits::Weapon(from), damage, after, hits::Rank());
+            fprintf(stderr, "[coup] arme %u, dégâts %g, vie %g, rang %u\n", hits::Weapon(player), damage, after, hits::Rank());
         static const char* forced = getenv("DMC3_HIT_KIND");   // essais : la même aura pour toutes les armes
-        const hits::Kind kind = forced ? hits::Kind(atoi(forced)) : hits::KindOf(hits::Weapon(from));
+        const hits::Kind kind = forced ? hits::Kind(atoi(forced)) : hits::KindOf(hits::Weapon(player));
         if (kind == hits::None || !(damage > 0))
             return;
         // au bord de l'ennemi du côté de Dante ; un très grand ennemi est touché à portée de lame, pas en son centre
@@ -53,7 +59,9 @@ namespace
         const uint32_t seed = ++count;
         const float side = float(seed * 7 % 11) / 10 - 0.5f;
         hits::Hit h{ x + dx * k, y + std::clamp(dy, -80.0f, 80.0f) + 105 + side * 40, z + dz * k };
-        h.power = std::clamp(0.55f + damage / 160, 0.6f, 1.5f) + (after <= 0 ? 0.35f : 0);
+        h.power = std::clamp(0.55f + damage / 200, 0.6f, 1.25f) + (after <= 0 ? 0.3f : 0);
+        if (!sword)
+            h.power *= 0.7f;
         h.kind = kind;
         h.frame = gpu::Stats().frame;
         h.seed = seed;
@@ -131,7 +139,7 @@ namespace hits
     // les deux armes portées, un octet chacune, et celle qui est en main
     uint32_t Weapon(uint32_t player) { return *kernel::Guest<uint8_t>(player + 16912 + (kernel::Load32(player + 16904) & 1)); }
 
-    Kind KindOf(uint32_t weapon) { return weapon == 0 ? Dark : weapon == 3 ? Violet : weapon == 4 ? White : None; }
+    Kind KindOf(uint32_t weapon) { return weapon == 0 ? Dark : weapon == 3 ? Violet : weapon == 4 ? White : weapon == 2 ? Blaze : None; }
 }
 
 GUEST_DECLARE_ORIGINAL(821690B8);

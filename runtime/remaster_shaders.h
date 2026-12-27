@@ -486,8 +486,8 @@ kernel void smoke(uint2 id [[thread_position_in_grid]], constant Frame& f [[buff
     {
         float age = hits[i].how.y, power = hits[i].at.w;
         float3 s = Screen(f, hits[i].at.xyz);
-        if (age > 7.0 || s.z < 20.0) continue;
-        float r = length((uv - s.xy) / Unit(f, s.z)), reach = (22.0 + age * 9.0) * power;
+        if (age > 7.0 || s.z < 20.0 || hits[i].how.x > 3.0) continue;   // 4 : le feu et le vent ne fument pas
+        float r = length((uv - s.xy) / Unit(f, s.z)), reach = min((22.0 + age * 9.0) * power, 0.10 / Unit(f, s.z).y);
         float v = smoothstep(reach, reach * 0.3, r) * (0.35 + 0.65 * Cloud(float3((uv - s.xy) / Unit(f, s.z) / 13.0, hits[i].how.z * 3.7))) * (1.0 - age / 9.0);
         if (v > result.x) result = v * float4(1.0, s.z, hits[i].how.x == 2.0, hits[i].how.x == 3.0);
     }
@@ -659,7 +659,7 @@ kernel void aura(uint2 id [[thread_position_in_grid]], constant Frame& f [[buffe
 }
 
 // un coup d'arme qui touche : éclat de matière noire à pointes, fissures rouges, entaille et braises (1) ; foudre violette (2) ;
-// onde et rayons de lumière (3). Dessiné face à la caméra autour du point touché, en unités du monde (Dante en fait environ 185)
+// onde et rayons de lumière (3) ; tourbillon de feu et de vent (4). Dessiné face à la caméra autour du point touché, en unités du monde (Dante en fait environ 185)
 kernel void impact(uint2 id [[thread_position_in_grid]], constant Frame& f [[buffer(0)]], constant Impact* hits [[buffer(2)]],
     texture2d<float, access::read_write> color [[texture(0)]], depth2d<float> depth [[texture(1)]])
 {
@@ -675,7 +675,7 @@ kernel void impact(uint2 id [[thread_position_in_grid]], constant Frame& f [[buf
         if (s.z < 20.0 || shown <= 0.0) continue;
         float2 p = (uv - s.xy) / Unit(f, s.z);
         p.y = -p.y;
-        float r = length(p), R = 82.0 * hits[i].at.w;
+        float r = length(p), R = min(82.0 * hits[i].at.w, 0.23 / Unit(f, s.z).y);   // caméra tout près : jamais plus d'un quart de l'écran
         if (r > R * 2.0) continue;
         touched = true;
         shown *= 1.0 - smoothstep(R * 1.55, R * 2.0, r);
@@ -697,12 +697,14 @@ kernel void impact(uint2 id [[thread_position_in_grid]], constant Frame& f [[buf
         float wide = 2.6 * saturate(1.0 - r / reach) + 0.35, crack = r < reach ? smoothstep(wide, wide * 0.2, off) * smoothstep(1.0, 0.6, r / reach) : 0.0;
         float halo = r < reach ? exp(-off * 0.16) * (1.0 - r / reach) : 0.0;
         // braises
-        float ember = 0.0;
+        float ember = 0.0, cold = 0.0;   // cold : une braise sur deux
         for (int j = 0; j < 12; j++)
         {
             float a = Hash(float3(j, seed, 1.0)) * 6.28318, v = Hash(float3(j, seed, 2.0)), size = (1.4 + 2.2 * Hash(float3(j, seed, 3.0))) * saturate(1.0 - age / (0.30 + 0.35 * v));
             float2 q = float2(cos(a), sin(a)) * R * (0.4 + 1.4 * v) * (1.0 - exp(-age * 6.5)) - float2(0.0, 190.0 * age * age);
-            if (size > 0.05) ember += smoothstep(size, size * 0.3, length(p - q));
+            float lit = size > 0.05 ? smoothstep(size, size * 0.3, length(p - q)) : 0.0;
+            ember += lit;
+            if (j & 1) cold += lit;
         }
         float flash = exp(-r / (R * 0.22)) * (1.0 - smoothstep(0.0, 0.075, age)), late = 1.0 - smoothstep(0.22, 0.62, age);
         if (kind == 1)
@@ -719,6 +721,26 @@ kernel void impact(uint2 id [[thread_position_in_grid]], constant Frame& f [[buf
             c = mix(c, float3(0.010, 0.002, 0.030), exp(-r / (R * 0.5)) * 0.55 * late);
             c += (float3(0.75, 0.48, 1.80) * crack * 1.5 + float3(0.22, 0.05, 0.75) * halo * 0.8) * late * (0.55 + 0.45 * Hash(float3(floor(hits[i].how.y / 2.0), seed, 4.0)));
             c += float3(0.60, 0.40, 1.60) * ember + float3(0.90, 0.65, 1.60) * cut + float3(0.75, 0.50, 1.50) * flash;
+        }
+        else if (kind == 4)
+        {
+            // deux bras en spirale qui tournent et s'ouvrent : un de feu, un de vent ; un coup sur deux tourne dans l'autre sens
+            float far = log(r / R + 0.12), around = atan2(p.y, p.x) * (fmod(seed, 2.0) < 1.0 ? 1.0 : -1.0) + far * 2.4 - age * 10.0;
+            float2 arm = float2(cos(around), sin(around));
+            float hot = smoothstep(-0.30, 0.30, arm.y), out = R * (0.30 + 1.05 * grow), body = 1.0 - smoothstep(out * 0.30, out, r), gone = 1.0 - smoothstep(0.10, 0.40, age);
+            body *= mix(1.0, 0.25 + 0.75 * smoothstep(0.0, out * 0.55, r), smoothstep(0.02, 0.12, age));   // le coeur se vide : on revoit l'ennemi
+            float2 q = p - float2(0.0, 55.0 * age);
+            float lick = Cloud(float3(q / (R * 0.21), seed + age * 5.0)) * 0.6 + Cloud(float3(q / (R * 0.085) - float2(0.0, age * 20.0), seed * 1.3 + age * 8.0)) * 0.4;
+            float heat = saturate((lick * 1.5 + body * 0.62 - 0.98) * 1.7) * hot * gone;
+            float streak = pow(saturate(1.0 - abs(Cloud(float3(arm * 5.0, far * 1.5 + seed)) * 2.0 - 1.0)), 6.0);
+            float gust = (streak + 0.14 * body) * (1.0 - hot) * smoothstep(out * 1.15, out * 0.45, r) * smoothstep(0.0, R * 0.10, r) * gone;
+            // la deuxième lame croise la première
+            float2 other = float2(cos(tilt + 1.25), sin(tilt + 1.25));
+            float gap = (1.0 - saturate(abs(dot(p, other)) / (R * 1.75 * min(1.0, age * 25.0 + 0.4)))) * R * 0.050 * (1.0 - smoothstep(0.05, 0.22, age));
+            float cross2 = gap > 0.02 ? smoothstep(gap, gap * 0.25, abs(dot(p, float2(-other.y, other.x)))) : 0.0;
+            c *= 1.0 - 0.30 * body * gone;
+            c += float3(1.55 * heat, 0.60 * heat * heat, 0.14 * heat * heat * heat * heat) + float3(0.07, 0.74, 0.66) * gust * 0.95;
+            c += float3(1.50, 0.42, 0.06) * (ember - cold) + float3(0.15, 1.15, 1.00) * cold + float3(1.50, 0.85, 0.40) * cut + float3(0.45, 1.35, 1.25) * cross2 + float3(1.40, 0.90, 0.50) * flash;
         }
         else
         {

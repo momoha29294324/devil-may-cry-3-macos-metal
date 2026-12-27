@@ -35,7 +35,7 @@ namespace remaster
         bool Valid() const { return fixed.Valid() || moving.Valid(); }
     };
 
-    // un coup qui touche : point du monde, force (1 = ordinaire), sorte d'aura (1 à 3, voir hdtextures::Entry::aura), âge en images, tirage
+    // un coup qui touche : point du monde, force (1 = ordinaire), sorte (1 à 3 comme hdtextures::Entry::aura, 4 feu et vent), âge en images, tirage
     struct Impact { float x, y, z, power, kind, age, seed, unused; };
 
     struct Inputs

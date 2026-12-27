@@ -1,5 +1,5 @@
 // Troca de estilo em tempo real do Dante (o mod "Style Switch" do PS2, agora nativo):
-// direcional durante a missão: ↑ Trickster, → Swordmaster, ← Gunslinger, ↓ Royal Guard.
+// direcional durante a missão: ↑ Trickster, → Swordmaster, ← Gunslinger, ↓ Royal Guard ; ↑↑ Quicksilver, ↓↓ Doppelganger.
 //
 // A troca repete o que o jogo faz na Divinity Statue, com as funções e campos do próprio jogo
 // (equivalências com o PS2 em RELATORIO_REA_DMC3.md, seção 19):
@@ -32,7 +32,7 @@ namespace resume { void Tick(const PPCContext& ctx, uint32_t player); void Missi
 namespace
 {
     // estilos internos (ordem do jogo)
-    constexpr uint32_t Swordmaster = 0, Gunslinger = 1, Trickster = 2, RoyalGuard = 3, StyleCount = 6;
+    constexpr uint32_t Swordmaster = 0, Gunslinger = 1, Trickster = 2, RoyalGuard = 3, Quicksilver = 4, Doppelganger = 5, StyleCount = 6;
     std::atomic<uint32_t> changedStyle{ StyleCount };   // última troca, para o aviso na tela (StyleCount = nenhuma)
     std::atomic<uint64_t> changedNs{ 0 };
 
@@ -65,6 +65,17 @@ namespace
     uint32_t shotCount = 0;
     uint32_t pendingFrames = 0;
     uint16_t previousDpad = 0;
+    // deux appuis rapides sur la même flèche : Quicksilver (haut, haut) et Doppelganger (bas, bas), une fois obtenus dans le jeu
+    constexpr uint64_t DoubleTap = 20;                // images entre les deux appuis
+    constexpr uint32_t MissionRecord = 0x827BC3B0, QuicksilverItem = 32 + 34, DoppelgangerItem = 32 + 35;   // objets de la partie, un octet chacun
+    uint16_t lastTap = 0;
+    uint64_t lastTapFrame = 0;
+
+    bool Owned(uint32_t item)
+    {
+        const uint32_t record = kernel::Load32(MissionRecord);
+        return record && *kernel::Guest<uint8_t>(record + item) != 0;
+    }
 
     bool Log() { static bool on = getenv("DMC3_LOG_STYLE") != nullptr; return on; }
 
@@ -106,6 +117,33 @@ namespace
             kernel::Store32(self + DanteMotionFiles + 4 * p, MotionFile(ctx, self, p));
     }
 
+    // Doppelganger : le double est un second CPlDante (+248 = 1) que le jeu ne crée qu'avec Dante (fin de vf16, sub_82308520), si le
+    // style est déjà celui-là ; sinon il réserve à la place un bloc de mémoire (+0x41E0). Même suite d'appels ici. Une fois créé, il
+    // attend sans rien faire tant que le style n'est pas utilisé ; il disparaît avec Dante (vf2).
+    constexpr uint32_t World = 0x827BC3AC, DanteDouble = 0x41F4, DoubleReserve = 0x41E0, DoubleData = 0x41AC;
+    bool CreateDouble(PPCContext& ctx, uint32_t self)
+    {
+        if (kernel::Load32(self + DanteDouble))
+            return true;
+        const uint32_t world = kernel::Load32(World);
+        if (!world || *kernel::Guest<uint8_t>(world + 9) == 1)
+            return false;
+        kernel::CallGuest(ctx, ReleaseHandle, { self + DoubleReserve });
+        kernel::CallGuest(ctx, 0x823FA568, { self + DoubleData, 60 });
+        const uint32_t twin = kernel::CallGuest(ctx, 0x822D4820, { 0, 1, 1 });
+        kernel::Store32(self + DanteDouble, twin);
+        kernel::Store32(world + 16, twin);
+        kernel::CallGuest(ctx, 0x822ACAE0, { world, 1 });
+        if (twin)
+        {
+            kernel::CallGuest(ctx, 0x822D3860, { twin, kernel::Load32(world + 4) + 336 });
+            kernel::Store32(twin + 252, 0);
+        }
+        if (Log())
+            fprintf(stderr, "[style] double %08X, partie %08X / %08X\n", twin, kernel::Load32(world + 4) + 336, scene.load() + SceneRecord);
+        return twin != 0;
+    }
+
     void Switch(PPCContext& ctx, uint32_t self, uint32_t style)
     {
         uint32_t current = kernel::Load32(self + DanteStyle);
@@ -136,6 +174,8 @@ namespace
         kernel::CallGuest(ctx, LoadStylePacks, { 0, record });
         RefreshMotionFiles(ctx, self);
         refreshFrames = 120;
+        if (style == Doppelganger)
+            CreateDouble(ctx, self);
 
         // ícone do estilo na HUD, como na criação dela
         if (uint32_t h = hud.load(); h && kernel::Load32(h + HudOther) == 0)
@@ -197,7 +237,18 @@ namespace style
         if (pressed && Log())
             fprintf(stderr, "[style] direcional %X (botões %04X) no quadro %llu\n", pressed, buttons,
                 (unsigned long long)gpu::Stats().frame);
-        if (pressed & input::DpadUp)
+        const uint64_t now = gpu::Stats().frame;
+        const bool twice = pressed && pressed == lastTap && now - lastTapFrame <= DoubleTap;
+        if (pressed)
+        {
+            lastTap = twice ? 0 : pressed;
+            lastTapFrame = now;
+        }
+        if (twice && pressed == input::DpadUp && Owned(QuicksilverItem))
+            request = int32_t(Quicksilver);
+        else if (twice && pressed == input::DpadDown && Owned(DoppelgangerItem))
+            request = int32_t(Doppelganger);
+        else if (pressed & input::DpadUp)
             request = int32_t(Trickster);
         else if (pressed & input::DpadRight)
             request = int32_t(Swordmaster);
@@ -205,6 +256,9 @@ namespace style
             request = int32_t(Gunslinger);
         else if (pressed & input::DpadDown)
             request = int32_t(RoyalGuard);
+        // Quicksilver et Doppelganger : le jeu demande viser + style (R1 + rond) ; le bouton de style seul suffit ici
+        if ((buttons & input::B) && kernel::Load32(dante.load() + DanteStyle) >= Quicksilver)
+            buttons |= input::RightShoulder;
         // na missão o direcional é só da troca de estilo (os atalhos originais ficam desligados)
         return buttons & ~dpad;
     }

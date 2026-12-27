@@ -6,7 +6,7 @@
 
 namespace hits
 {
-    enum Kind : uint32_t { None = 0, Dark = 1, Violet = 2, White = 3 };   // les trois auras : Rebellion, Nevan, Beowulf
+    enum Kind : uint32_t { None = 0, Dark = 1, Violet = 2, White = 3, Blaze = 4 };   // Rebellion, Nevan, Beowulf (aura et impacts), Agni & Rudra (impacts)
 
     struct Hit
     {

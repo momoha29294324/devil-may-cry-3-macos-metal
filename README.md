@@ -107,9 +107,16 @@ Two optional extras, next to `<hash>.hd`: `<hash>_anim00.hd`, `_anim01.hd`... ma
 `<hash>.aura` puts an aura around whatever uses that texture: 1 = black and red smoke, 2 = violet lightning, 3 = light. The aura grows with
 the style rank.
 
+## Switching styles
+
+During a mission the D-pad changes style at once, without a statue: up Trickster, right Swordmaster, left Gunslinger, down Royalguard.
+Tap up twice quickly for Quicksilver and down twice for Doppelganger, once the game has given them to you. The style button then turns the power
+on and off by itself; the original game asks for lock-on + style. It still needs three Devil Trigger runes.
+
 ## Hit effects
 
-From remaster level 2, hits that land with Rebellion, Nevan and Beowulf get their own effect (dark burst, lightning, shockwave of light).
+From remaster level 2, hits that land with Rebellion, Agni & Rudra, Nevan and Beowulf get their own effect (dark burst, swirl of fire and
+wind, lightning, shockwave of light).
 They are not in the original game; level 1 or Cmd+6 turns them off.
 
 ## Known issues
